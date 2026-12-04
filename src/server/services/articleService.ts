@@ -5,11 +5,24 @@
  * REST API (`/api/v1/articles`) call these functions so the two surfaces never
  * drift. Every function scopes its queries to `userId`.
  */
-import { and, arrayContains, eq, ilike, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  eq,
+  ilike,
+  isNull,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
 import { JSDOM } from "jsdom";
 import { nanoid } from "nanoid";
 import type { db as Db } from "~/server/db";
-import { articles, paraExports } from "~/server/db/schema";
+import {
+  articles,
+  nextArticleQueuePosition,
+  paraExports,
+} from "~/server/db/schema";
 import { normalizeManualArticleContent } from "~/server/services/articleContentNormalizer";
 import { ArticleExtractor } from "~/server/services/articleExtractor";
 import { refreshExportFromArticle } from "~/server/services/paraExportService";
@@ -30,6 +43,8 @@ type Article = typeof articles.$inferSelect;
 
 export type ListArticlesOptions = {
   isArchived?: boolean;
+  queueOrder?: boolean;
+  searchLibrary?: boolean;
   isRead?: boolean;
   isFavorite?: boolean;
   folderId?: string;
@@ -96,6 +111,14 @@ export async function listArticles(
       ilike(articles.title, pattern),
       ilike(articles.excerpt, pattern),
       ilike(articles.content, pattern),
+      opts.searchLibrary
+        ? or(
+            ilike(articles.url, pattern),
+            ilike(articles.author, pattern),
+            sql`${articles.metadata}->>'siteName' ilike ${pattern}`,
+            sql`exists (select 1 from unnest(${articles.tags}) as tag where tag ilike ${pattern})`,
+          )
+        : undefined,
     );
     if (textMatch) conditions.push(textMatch);
   }
@@ -119,7 +142,11 @@ export async function listArticles(
   const limit = opts.limit;
   const rows = await db.query.articles.findMany({
     where: and(...conditions),
-    orderBy: (t, { desc }) => [desc(t.createdAt), desc(t.id)],
+    orderBy: (t, { desc }) => [
+      ...(opts.queueOrder ? [sql`coalesce(${t.queuePosition}, 0)`] : []),
+      desc(t.createdAt),
+      desc(t.id),
+    ],
     // fetch one extra to know whether another page exists
     limit: limit === undefined ? undefined : limit + 1,
   });
@@ -167,6 +194,11 @@ export async function createArticleFromUrl(
       publishedAt: extracted.publishedAt ?? null,
       wordCount: extracted.wordCount ?? null,
       readingTime: extracted.readingTime ?? null,
+      isArchived: input.destination === "archive",
+      queuePosition:
+        input.destination === "top"
+          ? sql`-${nextArticleQueuePosition}`
+          : undefined,
       folderId: input.folderId ?? null,
       tags: input.tags ?? null,
       metadata: extracted.metadata ?? null,
@@ -212,6 +244,11 @@ export async function createArticleFromText(
       publishedAt: input.publishedAt ?? null,
       wordCount,
       readingTime,
+      isArchived: input.destination === "archive",
+      queuePosition:
+        input.destination === "top"
+          ? sql`-${nextArticleQueuePosition}`
+          : undefined,
       folderId: input.folderId ?? null,
       tags: input.tags ?? null,
       metadata: {
@@ -280,6 +317,69 @@ export async function updateArticle(
   }
 
   return updated;
+}
+
+type QueueState = Pick<Article, "isArchived" | "queuePosition">;
+
+export async function changeArticleQueue(
+  db: Database,
+  userId: string,
+  id: string,
+  action: "top" | "bottom" | "archive" | "restore",
+): Promise<{ before: QueueState; after: QueueState } | undefined> {
+  return db.transaction(async (tx) => {
+    const [before] = await tx
+      .select({
+        isArchived: articles.isArchived,
+        queuePosition: articles.queuePosition,
+      })
+      .from(articles)
+      .where(and(eq(articles.userId, userId), eq(articles.id, id)))
+      .for("update");
+    if (before?.isArchived !== (action === "restore")) return undefined;
+
+    const [after] = await tx
+      .update(articles)
+      .set({
+        isArchived: action === "archive",
+        queuePosition:
+          action === "archive"
+            ? undefined
+            : action === "top"
+              ? sql`-${nextArticleQueuePosition}`
+              : nextArticleQueuePosition,
+      })
+      .where(and(eq(articles.userId, userId), eq(articles.id, id)))
+      .returning({
+        isArchived: articles.isArchived,
+        queuePosition: articles.queuePosition,
+      });
+    return after ? { before, after } : undefined;
+  });
+}
+
+export async function undoArticleQueueChange(
+  db: Database,
+  userId: string,
+  id: string,
+  before: QueueState,
+  after: QueueState,
+): Promise<boolean> {
+  const result = await db
+    .update(articles)
+    .set(before)
+    .where(
+      and(
+        eq(articles.id, id),
+        eq(articles.userId, userId),
+        eq(articles.isArchived, after.isArchived),
+        after.queuePosition === null
+          ? isNull(articles.queuePosition)
+          : eq(articles.queuePosition, after.queuePosition),
+      ),
+    )
+    .returning({ id: articles.id });
+  return result.length > 0;
 }
 
 export async function reExtractArticle(

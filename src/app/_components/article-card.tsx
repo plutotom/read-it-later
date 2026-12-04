@@ -1,5 +1,10 @@
 "use client";
 
+import Link from "next/link";
+import { Star } from "lucide-react";
+import { Button } from "~/components/ui/button";
+import { type LibraryActions } from "../_hooks/use-library-actions";
+import { cn } from "~/lib/utils";
 import { type Article } from "~/types/article";
 import { ListenProgress } from "./listen-progress";
 import { ArticleActionsMenu } from "./article-actions-menu";
@@ -10,6 +15,8 @@ import { useParaEnabled } from "~/hooks/use-para-enabled";
 
 interface ArticleCardProps {
   article: Article;
+  href?: string;
+  libraryActions?: LibraryActions;
   onClick?: () => void;
   onPrefetch?: () => void;
   onArchive?: () => void;
@@ -24,6 +31,8 @@ interface ArticleCardProps {
 
 export function ArticleCard({
   article,
+  href,
+  libraryActions,
   onClick,
   onPrefetch,
   onArchive,
@@ -64,7 +73,10 @@ export function ArticleCard({
   return (
     <div className="group relative">
       <div
-        className="hover:bg-foreground/10 flex cursor-pointer items-start gap-4 px-4 py-4 transition-colors duration-200 sm:px-6 sm:py-5"
+        className={cn(
+          "hover:bg-foreground/10 flex cursor-pointer items-start gap-4 px-4 py-4 transition-colors duration-200 sm:px-6 sm:py-5",
+          libraryActions && "items-center gap-3 py-2 sm:py-3",
+        )}
         onClick={onClick}
         onPointerEnter={onPrefetch}
         onFocus={onPrefetch}
@@ -88,10 +100,20 @@ export function ArticleCard({
             style={{ fontFamily: "var(--font-app-display)" }}
             data-unread={isUnread ? "true" : undefined}
           >
-            {article.title}
+            {href ? (
+              <Link
+                href={href}
+                onClick={(event) => event.stopPropagation()}
+                className="hover:underline"
+              >
+                {article.title}
+              </Link>
+            ) : (
+              article.title
+            )}
           </div>
 
-          {article.excerpt && (
+          {!libraryActions && article.excerpt && (
             <p className="text-foreground-soft mt-1 line-clamp-2 text-sm leading-relaxed">
               {article.excerpt}
             </p>
@@ -121,9 +143,31 @@ export function ArticleCard({
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {showActions && libraryActions && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-10 w-10 rounded-full sm:h-8 sm:w-8"
+              aria-label={`Favorite ${article.title}`}
+              aria-pressed={article.isFavorite}
+              disabled={libraryActions.isPending}
+              onClick={(event) => {
+                event.stopPropagation();
+                libraryActions.setFavorite(article.id, !article.isFavorite);
+              }}
+            >
+              <Star
+                className={cn(
+                  "h-4 w-4",
+                  article.isFavorite && "text-accent fill-current",
+                )}
+              />
+            </Button>
+          )}
           {showActions && (
             <ArticleActionsMenu
               article={article}
+              libraryActions={libraryActions}
               isOnPara={isOnPara}
               onArchive={onArchive}
               onUnarchive={onUnarchive}

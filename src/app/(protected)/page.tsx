@@ -1,4 +1,4 @@
-import { InboxView } from "../_components/inbox-view";
+import { QueueView } from "../_components/queue-view";
 import { api, HydrateClient } from "~/trpc/server";
 
 export default async function HomePage() {
@@ -6,7 +6,7 @@ export default async function HomePage() {
 
   return (
     <HydrateClient>
-      <InboxView />
+      <QueueView />
     </HydrateClient>
   );
 }
