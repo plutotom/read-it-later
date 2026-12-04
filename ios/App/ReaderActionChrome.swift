@@ -5,42 +5,15 @@ struct ReaderActionBar: View {
     let context: ReaderActionCatalog.Context
     let shareURL: URL?
     let menuOpen: Bool
-    var onBack: () -> Void
     var onToggleMenu: () -> Void
     var onAction: (ReaderActionCatalog.Kind) -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 12) {
-                backButton
-                Spacer(minLength: 8)
-                capsule
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Spacer(minLength: 0)
-                    capsule
-                }
-                backButton
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 6)
-    }
-
-    private var backButton: some View {
-        Button(action: onBack) {
-            Image(systemName: "chevron.left")
-                .font(.body.weight(.semibold))
-                .frame(minWidth: 44, minHeight: 44)
-                .background(.regularMaterial, in: Circle())
-                .overlay(Circle().stroke(.primary.opacity(0.08)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Paper Drive")
-        .accessibilityHint("Returns to your library")
-        .accessibilityIdentifier("readerBack")
+        capsule
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
     }
 
     private var capsule: some View {

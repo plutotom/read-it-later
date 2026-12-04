@@ -167,8 +167,6 @@ struct ReaderView: View {
                     .background(.background)
                 }
                 }
-                .navigationBarBackButtonHidden(true)
-                .toolbar(.hidden, for: .navigationBar)
             } else { ContentUnavailableView("Article not found", systemImage: "doc") }
         }
         .safeAreaInset(edge: .bottom, spacing: 8) {
@@ -197,7 +195,6 @@ struct ReaderView: View {
                         context: chromeContext,
                         shareURL: originalWebsiteURL,
                         menuOpen: showingMenu,
-                        onBack: { showingMenu = false; dismiss() },
                         onToggleMenu: {
                             withAnimation(menuAnimation) { showingMenu.toggle() }
                         },
