@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "~/components/ui/button";
@@ -21,7 +21,7 @@ export function AddArticleButton() {
   const rafScroll = useRef<number | null>(null);
 
   const composerOpen = isAddFormOpen || metadataEditArticle != null;
-  const fabHidden = !composerOpen && awayFromTop;
+  const fabHidden = composerOpen || awayFromTop;
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -90,23 +90,14 @@ export function AddArticleButton() {
         type="button"
         tabIndex={fabHidden ? -1 : undefined}
         onClick={() => {
-          setIsAddFormOpen(!isAddFormOpen);
+          setIsAddFormOpen(true);
           setMetadataEditArticle(null);
         }}
         className="border-rule bg-surface text-foreground shadow-soft hover:bg-background-deep hover:text-foreground h-12 w-full rounded-full border px-5 text-sm font-medium transition-all duration-200 ease-in-out hover:-translate-y-0.5 active:translate-y-0 sm:h-12 sm:w-auto sm:min-w-[11rem]"
-        aria-label={isAddFormOpen ? "Close add article form" : "Save article"}
+        aria-label="Save article"
       >
-        {isAddFormOpen ? (
-          <>
-            <X className="mr-2 h-4 w-4 transition-all duration-200 ease-in-out" />
-            Close composer
-          </>
-        ) : (
-          <>
-            <Plus className="mr-2 h-4 w-4 transition-all duration-200 ease-in-out" />
-            Save article
-          </>
-        )}
+        <Plus className="mr-2 h-4 w-4 transition-all duration-200 ease-in-out" />
+        Save article
       </Button>
     </div>
   );
