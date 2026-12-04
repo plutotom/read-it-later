@@ -1,7 +1,7 @@
 "use client";
 
 import { type Article } from "~/types/article";
-import { useContext, useState, type PointerEvent } from "react";
+import { useContext, useState, type FormEvent, type PointerEvent } from "react";
 import { GeneralContext } from "../(protected)/contexts/general-context";
 import { Button } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/confirm-dialog";
@@ -23,6 +23,10 @@ import {
   Globe,
   CheckCircle,
   Circle,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  Star,
+  Tag,
 } from "lucide-react";
 import { type ArticleViewMode } from "~/lib/article-web-view";
 import { ParaToggle } from "./para-toggle";
@@ -36,12 +40,25 @@ import {
   DOCUMENT_UNSUPPORTED_PARA_MESSAGE,
 } from "~/lib/article-content-kind";
 
+import { type LibraryActions } from "../_hooks/use-library-actions";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
+
 interface ArticleActionsMenuProps {
   article: Article;
   isOnPara?: boolean;
   onArchive?: () => void;
   onUnarchive?: () => void;
   onDelete?: () => void;
+  libraryActions?: LibraryActions;
   /** Always visible (e.g. hero card) vs show on group-hover */
   alwaysVisible?: boolean;
   /** Include Share in the menu (reader header) */
@@ -58,6 +75,7 @@ export function ArticleActionsMenu({
   onArchive,
   onUnarchive,
   onDelete,
+  libraryActions,
   alwaysVisible = false,
   showShare = false,
   align = "end",
@@ -71,6 +89,35 @@ export function ArticleActionsMenu({
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
+
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [tags, setTags] = useState("");
+  const [tagsError, setTagsError] = useState("");
+
+  async function saveTags(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = [
+      ...new Set(
+        tags
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (values.length > 20 || values.some((tag) => tag.length > 50)) {
+      setTagsError("Use up to 20 tags, with at most 50 characters each.");
+      return;
+    }
+
+    try {
+      await libraryActions?.setTags(article.id, values);
+      setTagsOpen(false);
+    } catch (error) {
+      setTagsError(
+        error instanceof Error ? error.message : "Could not save tags.",
+      );
+    }
+  }
 
   // Radix closes the menu on pointer-up; without this, the click can fall through
   // to the article row underneath and navigate/open the article.
@@ -173,29 +220,85 @@ export function ArticleActionsMenu({
             />
           )}
 
-          {article.isArchived ? (
-            <DropdownMenuItem
-              onPointerDown={preventMenuClickThrough}
-              onClick={(e) => {
-                e.stopPropagation();
-                onUnarchive?.();
-              }}
-            >
-              <Archive className="mr-2 h-4 w-4" />
-              Unarchive
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem
-              onPointerDown={preventMenuClickThrough}
-              onClick={(e) => {
-                e.stopPropagation();
-                onArchive?.();
-              }}
-            >
-              <Archive className="mr-2 h-4 w-4" />
-              Archive
-            </DropdownMenuItem>
+          {libraryActions && (
+            <>
+              {!article.isArchived && (
+                <>
+                  <DropdownMenuItem
+                    onPointerDown={preventMenuClickThrough}
+                    disabled={libraryActions.isPending}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      libraryActions.changeQueue({
+                        id: article.id,
+                        action: "top",
+                      });
+                    }}
+                  >
+                    <ArrowUpToLine className="mr-2 h-4 w-4" />
+                    Send to Top
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onPointerDown={preventMenuClickThrough}
+                    disabled={libraryActions.isPending}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      libraryActions.changeQueue({
+                        id: article.id,
+                        action: "bottom",
+                      });
+                    }}
+                  >
+                    <ArrowDownToLine className="mr-2 h-4 w-4" />
+                    Send to Bottom
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuItem
+                onPointerDown={preventMenuClickThrough}
+                disabled={libraryActions.isPending}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  libraryActions.setFavorite(article.id, !article.isFavorite);
+                }}
+              >
+                <Star className="mr-2 h-4 w-4" />
+                {article.isFavorite ? "Remove from Favorites" : "Favorite"}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onPointerDown={preventMenuClickThrough}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  setMenuOpen(false);
+                  setTags((article.tags ?? []).join(", "));
+                  setTagsError("");
+                  setTagsOpen(true);
+                }}
+              >
+                <Tag className="mr-2 h-4 w-4" />
+                Edit tags
+              </DropdownMenuItem>
+            </>
           )}
+
+          <DropdownMenuItem
+            onPointerDown={preventMenuClickThrough}
+            disabled={libraryActions?.isPending}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (libraryActions) {
+                libraryActions.changeQueue({
+                  id: article.id,
+                  action: article.isArchived ? "restore" : "archive",
+                });
+              } else {
+                (article.isArchived ? onUnarchive : onArchive)?.();
+              }
+            }}
+          >
+            <Archive className="mr-2 h-4 w-4" />
+            {article.isArchived ? "Back to Queue" : "Archive"}
+          </DropdownMenuItem>
 
           {showShare && (
             <DropdownMenuItem
@@ -235,6 +338,42 @@ export function ArticleActionsMenu({
           open={shareDialogOpen}
           onOpenChange={setShareDialogOpen}
         />
+      )}
+
+      {libraryActions && (
+        <Dialog open={tagsOpen} onOpenChange={setTagsOpen}>
+          <DialogContent onClick={(event) => event.stopPropagation()}>
+            <DialogHeader>
+              <DialogTitle>Edit tags</DialogTitle>
+              <DialogDescription>{article.title}</DialogDescription>
+            </DialogHeader>
+            <form className="space-y-4" onSubmit={saveTags}>
+              <div className="space-y-2">
+                <Label htmlFor={`tags-${article.id}`}>
+                  Tags, separated by commas
+                </Label>
+                <Input
+                  id={`tags-${article.id}`}
+                  value={tags}
+                  onChange={(event) => {
+                    setTags(event.target.value);
+                    setTagsError("");
+                  }}
+                />
+                {tagsError && (
+                  <p role="alert" className="text-destructive text-sm">
+                    {tagsError}
+                  </p>
+                )}
+              </div>
+              <DialogFooter>
+                <Button disabled={libraryActions.isPending} type="submit">
+                  Save tags
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       )}
 
       <ConfirmDialog

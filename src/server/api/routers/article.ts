@@ -9,9 +9,13 @@ import {
 import { articles } from "~/server/db/schema";
 import {
   articleCreateFromTextSchema,
+  articleSaveDestinationSchema,
   articleReExtractSchema,
 } from "~/schemas/article";
 import {
+  changeArticleQueue,
+  undoArticleQueueChange,
+  listTags,
   createArticleFromText,
   createArticleFromUrl,
   deleteArticle,
@@ -22,10 +26,17 @@ import {
   updateArticle,
 } from "~/server/services/articleService";
 
+const articleId = z.string().uuid();
+const queueState = z.object({
+  isArchived: z.boolean(),
+  queuePosition: z.number().int().safe().nullable(),
+});
+
 export const articleRouter = createTRPCRouter({
   getAll: protectedProcedure.query(async ({ ctx }) => {
     const { data } = await listArticles(ctx.db, ctx.session.user.id, {
       isArchived: false,
+      queueOrder: true,
     });
     return data;
   }),
@@ -37,6 +48,95 @@ export const articleRouter = createTRPCRouter({
     return data;
   }),
 
+  getFavorites: protectedProcedure.query(async ({ ctx }) => {
+    const { data } = await listArticles(ctx.db, ctx.session.user.id, {
+      isFavorite: true,
+    });
+    return data;
+  }),
+
+  search: protectedProcedure
+    .input(
+      z.object({
+        q: z.string().trim().max(200).optional(),
+        tag: z.string().optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const { data } = await listArticles(ctx.db, ctx.session.user.id, {
+        ...input,
+        searchLibrary: true,
+      });
+      return data;
+    }),
+
+  getTags: protectedProcedure.query(({ ctx }) =>
+    listTags(ctx.db, ctx.session.user.id),
+  ),
+
+  changeQueue: protectedProcedure
+    .input(
+      z.object({
+        id: articleId,
+        action: z.enum(["top", "bottom", "archive", "restore"]),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const change = await changeArticleQueue(
+        ctx.db,
+        ctx.session.user.id,
+        input.id,
+        input.action,
+      );
+      if (!change)
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "Article is no longer in that list.",
+        });
+      return change;
+    }),
+
+  undoQueueChange: protectedProcedure
+    .input(z.object({ id: articleId, before: queueState, after: queueState }))
+    .mutation(async ({ ctx, input }) => {
+      const undone = await undoArticleQueueChange(
+        ctx.db,
+        ctx.session.user.id,
+        input.id,
+        input.before,
+        input.after,
+      );
+      if (!undone)
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "The article changed after that action.",
+        });
+    }),
+
+  organize: protectedProcedure
+    .input(
+      z.object({
+        id: articleId,
+        patch: z.union([
+          z.object({ isFavorite: z.boolean() }),
+          z.object({ tags: z.array(z.string().trim().min(1).max(50)).max(20) }),
+        ]),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const updated = await updateArticle(
+        ctx.db,
+        ctx.session.user.id,
+        input.id,
+        input.patch,
+      );
+      if (!updated)
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Article not found.",
+        });
+    }),
+
   get: protectedProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -47,6 +147,7 @@ export const articleRouter = createTRPCRouter({
     .input(
       z.object({
         url: z.string().url(),
+        destination: articleSaveDestinationSchema.optional(),
         folderId: z.string().optional(),
         tags: z.array(z.string()).optional(),
       }),

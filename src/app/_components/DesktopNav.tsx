@@ -33,7 +33,7 @@ export function DesktopNav({ pageTitle }: DesktopNavProps) {
           <div className="flex min-w-0 items-center gap-2">
             <Link
               href="/"
-              aria-label="Go to Inbox"
+              aria-label="Go to Queue"
               className="bg-accent focus-visible:ring-ring hidden h-7 w-7 items-center justify-center rounded-[8px] text-white shadow-[var(--shadow-soft)] outline-none focus-visible:ring-2 focus-visible:ring-offset-2 md:flex"
             >
               <span
