@@ -283,8 +283,16 @@ final class ReadingUITests: XCTestCase {
         app.buttons["expandPlayer"].tap()
         let playing = app.staticTexts["playbackStatus"]
         XCTAssertTrue(NSPredicate(format: "label == %@", "Playing").evaluate(with: playing) || XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Playing"), object: playing)], timeout: 10) == .completed)
+        // A live progress animation can keep XCTest waiting for the speed menu to idle.
+        let toggle = app.buttons["playerPlayPause"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let paused = NSPredicate(format: "label == %@", "Paused")
+        toggle.tap()
+        guard XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: paused, object: playing)], timeout: 5) == .completed else {
+            return XCTFail("Playback did not pause before opening the speed menu")
+        }
         app.buttons["playbackSpeed"].tap()
         app.buttons["1.8×"].tap()
+        toggle.tap()
         let fastElapsed = app.staticTexts["playbackElapsed"].label
         let advances = NSPredicate(format: "label != %@", fastElapsed)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: advances, object: app.staticTexts["playbackElapsed"])], timeout: 5), .completed)
