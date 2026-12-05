@@ -223,17 +223,21 @@ private struct FixtureStreamingSpeech: SpeechService {
             let task = Task {
                 do {
                     // Give XCUI time to interact with menus while playback is running.
-                    let packetCount = stalls ? 2 : 480
+                    let packetCount = stalls ? 2 : 90
+                    let framesPerPacket = stalls ? 6_000 : 24_000
+                    var bytes = Data(capacity: framesPerPacket * 2)
+                    for index in 0..<framesPerPacket {
+                        var value = Int16(sin(Double(index) * 2 * .pi * 220 / 24_000) * 300).littleEndian
+                        withUnsafeBytes(of: &value) { bytes.append(contentsOf: $0) }
+                    }
                     for packet in 0..<packetCount {
                         try Task.checkCancellation()
-                        var bytes = Data(capacity: 12000)
-                        for index in 0..<6000 { var value = Int16(sin(Double(index) * 2 * .pi * 220 / 24000) * 300).littleEndian; withUnsafeBytes(of: &value) { bytes.append(contentsOf: $0) } }
                         continuation.yield(.audio(bytes))
                         if packet + 1 < packetCount {
-                            try await Task.sleep(for: stalls ? .seconds(4) : .milliseconds(2))
+                            try await Task.sleep(for: stalls ? .seconds(4) : .milliseconds(20))
                         }
                     }
-                    continuation.yield(.complete(duration: Double(packetCount) / 4)); continuation.finish()
+                    continuation.yield(.complete(duration: Double(packetCount * framesPerPacket) / 24_000)); continuation.finish()
                 } catch { continuation.finish(throwing: error) }
             }
             continuation.onTermination = { _ in task.cancel() }
