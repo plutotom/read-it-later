@@ -1,14 +1,37 @@
 import AVFoundation
+import CoreMedia
 import ReadingCore
 
 /// One render queue spans chunk boundaries. Network callbacks feed buffers; UI ticks never schedule audio.
 @MainActor final class PCMPlaybackTransport: StreamingSpeechTransport {
     private let policy = NarrationAudioSessionPolicy.standard
-    private var engine: AVAudioEngine?
-    private var node: AVAudioPlayerNode?
-    private var pitch: AVAudioUnitTimePitch?
-    private let format = AVAudioFormat(standardFormatWithSampleRate: ListeningPlaybackRate.sourceSampleRate, channels: 1)!
-    private let stretchFormat = AVAudioFormat(standardFormatWithSampleRate: ListeningPlaybackRate.timeStretchSampleRate, channels: 1)!
+    private static let sampleRate = CMTimeScale(ListeningPlaybackRate.sourceSampleRate)
+    private static let bytesPerFrame = MemoryLayout<Int16>.size
+    private var renderer: AVSampleBufferAudioRenderer?
+    private var synchronizer: AVSampleBufferRenderSynchronizer?
+    private var format: CMAudioFormatDescription?
+    private var queueObservers: QueueObservers?
+    private var rendererGeneration = UUID()
+    private var queuedBuffers: [CMSampleBuffer] = []
+    private var clockAnchor: ClockAnchor?
+
+    private struct ClockAnchor {
+        let frame: Int64
+        let hostTime: CMTime
+        let rate: Float
+
+        @MainActor var expectedFrame: Int64 {
+            let elapsed = CMClock.hostTimeClock.time - hostTime
+            return frame + Int64(max(0, elapsed.seconds) * Double(rate) * Double(PCMPlaybackTransport.sampleRate))
+        }
+    }
+
+    private final class QueueObservers {
+        var tokens: [NSObjectProtocol] = []
+        deinit {
+            for token in tokens { NotificationCenter.default.removeObserver(token) }
+        }
+    }
     private struct Segment {
         var bytes = Data(); var scheduled = 0; var finished = false
         var skip: Int; var start: Int64?; var end: Int64?
@@ -17,20 +40,33 @@ import ReadingCore
     private var order: [Int] = []
     private var scheduling = 0
     private var scheduledFrames: Int64 = 0
-    private var renderedFrames: Int64 = 0
-    private var clockBias: Int64 = 0
-    private var epoch = UUID()
     private var playing = false
     private var sessionActive = false
-    private var currentRate = 1.0
-    private(set) var failureMessage: String?
+    private var currentRate: Float = 1
+    private var playbackError: String?
     var onRenderChange: (@MainActor () -> Void)?
-    init() {}
-    private var frame: Int64 {
-        guard let node else { return renderedFrames }
-        if let render = node.lastRenderTime, let time = node.playerTime(forNodeTime: render) { return max(renderedFrames, min(scheduledFrames, time.sampleTime - clockBias)) }
-        return renderedFrames
+
+    var failureMessage: String? { playbackError ?? renderer?.error?.localizedDescription }
+
+    private var clockFrame: Int64 {
+        guard let synchronizer else { return 0 }
+        let current = Self.sourceFrame(at: synchronizer.currentTime())
+        guard let clockAnchor else { return current }
+        // The renderer applies the new time asynchronously. Until it catches up, do
+        // not use the old, potentially past-the-end position to schedule or stop audio.
+        let expected = clockAnchor.expectedFrame
+        if current >= clockAnchor.frame, current <= expected {
+            self.clockAnchor = nil
+            return current
+        }
+        return clockAnchor.frame
     }
+
+    private static func sourceFrame(at time: CMTime) -> Int64 {
+        max(0, time.convertScale(sampleRate, method: .roundTowardZero).value)
+    }
+
+    private var frame: Int64 { min(scheduledFrames, clockFrame) }
     var renderIndex: Int? {
         let time = frame
         for index in order {
@@ -43,7 +79,7 @@ import ReadingCore
     }
     var position: TimeInterval {
         guard let index = renderIndex, let segment = segments[index], let start = segment.start else { return 0 }
-        return Double(max(0, frame - start) + Int64(segment.skip / 2)) / ListeningPlaybackRate.sourceSampleRate
+        return Double(max(0, frame - start) + Int64(segment.skip / Self.bytesPerFrame)) / ListeningPlaybackRate.sourceSampleRate
     }
     var ended: Bool {
         guard let index = order.last, let end = segments[index]?.end else { return false }
@@ -53,7 +89,7 @@ import ReadingCore
     func begin(index: Int, at time: TimeInterval) throws {
         guard segments[index] == nil else { return }
         guard time.isFinite, time >= 0 else { throw SpeechError.invalidResponse }
-        segments[index] = Segment(skip: Int(time * ListeningPlaybackRate.sourceSampleRate) * 2); order.append(index); order.sort()
+        segments[index] = Segment(skip: Int(time * ListeningPlaybackRate.sourceSampleRate) * Self.bytesPerFrame); order.append(index); order.sort()
         try flush()
     }
     func append(_ data: Data, index: Int) throws {
@@ -61,78 +97,149 @@ import ReadingCore
         segment.bytes.append(data); segments[index] = segment; try flush()
     }
     func finish(index: Int) throws {
-        guard var segment = segments[index], !segment.finished, !segment.bytes.isEmpty, segment.bytes.count % 2 == 0 else { throw SpeechError.invalidResponse }
+        guard var segment = segments[index], !segment.finished, !segment.bytes.isEmpty, segment.bytes.count % Self.bytesPerFrame == 0 else { throw SpeechError.invalidResponse }
         segment.finished = true
-        segment.skip = min(segment.skip, max(0, segment.bytes.count - 2))
+        segment.skip = min(segment.skip, max(0, segment.bytes.count - Self.bytesPerFrame))
         segments[index] = segment; try flush()
     }
     private func flush() throws {
+        let current = clockFrame
+        let underrunFrame = current > scheduledFrames ? scheduledFrames : nil
+        prunePlayedBuffers(through: min(current, scheduledFrames))
         try schedulePending()
-        if playing { try startEngine() }
+        updatePlaybackRate(anchoredAt: underrunFrame)
     }
+
+    private func prunePlayedBuffers(through frame: Int64) {
+        let consumed = queuedBuffers.prefix {
+            Self.sourceFrame(at: $0.presentationTimeStamp) + Int64($0.numSamples) <= frame
+        }.count
+        queuedBuffers.removeFirst(consumed)
+    }
+
     private func schedulePending() throws {
-        guard let node else { return }
-        // Remove elapsed hardware time spent with an empty queue from the media clock.
-        if let render = node.lastRenderTime, let time = node.playerTime(forNodeTime: render), time.sampleTime - clockBias > scheduledFrames {
-            clockBias = time.sampleTime - scheduledFrames
-        }
+        guard let renderer, let format else { return }
         while scheduling < order.count {
             let index = order[scheduling]
             guard var segment = segments[index] else { return }
             if segment.bytes.count <= segment.skip && !segment.finished { return }
             if segment.start == nil { segment.start = scheduledFrames; segment.scheduled = segment.skip }
-            let available = segment.bytes.count - segment.bytes.count % 2
-            // Small buffers support low startup latency and do not require whole-article audio.
+            let available = segment.bytes.count - segment.bytes.count % Self.bytesPerFrame
             while segment.scheduled < available {
-                let length = min(Int(ListeningPlaybackRate.sourceSampleRate), (available - segment.scheduled) / 2)
-                guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(length)), let channel = buffer.floatChannelData?[0] else { throw SpeechError.invalidResponse }
-                buffer.frameLength = AVAudioFrameCount(length)
-                segment.bytes.withUnsafeBytes { raw in
-                    for i in 0..<length { channel[i] = Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: segment.scheduled + i * 2, as: Int16.self))) / 32768 }
-                }
-                scheduledFrames += Int64(length); let boundary = scheduledFrames; let token = epoch
-                node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.epoch == token else { return }
-                        self.renderedFrames = max(self.renderedFrames, boundary)
-                        self.onRenderChange?()
-                    }
-                }
-                segment.scheduled += length * 2
+                let count = min(Int(Self.sampleRate), (available - segment.scheduled) / Self.bytesPerFrame)
+                let buffer = try sampleBuffer(for: segment, frameCount: count, format: format)
+                renderer.enqueue(buffer)
+                queuedBuffers.append(buffer)
+                scheduledFrames += Int64(count)
+                segment.scheduled += count * Self.bytesPerFrame
             }
             if segment.finished { segment.end = scheduledFrames; segment.bytes = Data(); scheduling += 1 }
             segments[index] = segment
             if !segment.finished { break }
         }
     }
-    private func ensureGraph() {
-        guard engine == nil, policy.shouldCreateAudioGraph(for: .play) else { return }
-        let engine = AVAudioEngine()
-        let node = AVAudioPlayerNode()
-        let converter = AVAudioMixerNode()
-        let pitch = AVAudioUnitTimePitch()
-        engine.attach(node); engine.attach(converter); engine.attach(pitch)
-        // Player stays at 24 kHz so the render clock is unchanged. TimePitch tracks pitch
-        // poorly on 24 kHz TTS, so upsample before the stretch unit.
-        engine.connect(node, to: converter, format: format)
-        engine.connect(converter, to: pitch, format: stretchFormat)
-        engine.connect(pitch, to: engine.mainMixerNode, format: stretchFormat)
-        self.engine = engine; self.node = node; self.pitch = pitch
-        applyTimePitch()
-    }
-    private func applyTimePitch() {
-        guard let pitch else { return }
-        let settings = ListeningPlaybackRate(currentRate)
-        pitch.overlap = ListeningPlaybackRate.overlap
-        pitch.pitch = ListeningPlaybackRate.pitchCents
-        if settings.bypassesTimeStretch {
-            pitch.bypass = true
-            pitch.rate = 1
-        } else {
-            pitch.rate = settings.timePitchRate
-            pitch.bypass = false
+
+    private func sampleBuffer(for segment: Segment, frameCount: Int, format: CMAudioFormatDescription) throws -> CMSampleBuffer {
+        let byteCount = frameCount * Self.bytesPerFrame
+        var block: CMBlockBuffer?
+        let allocation = CMBlockBufferCreateWithMemoryBlock(
+            allocator: nil, memoryBlock: nil, blockLength: byteCount,
+            blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
+            dataLength: byteCount, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block
+        )
+        guard allocation == noErr, let block else { throw SpeechError.invalidResponse }
+        let copy = segment.bytes.withUnsafeBytes { bytes in
+            CMBlockBufferReplaceDataBytes(
+                with: bytes.baseAddress!.advanced(by: segment.scheduled),
+                blockBuffer: block, offsetIntoDestination: 0, dataLength: byteCount
+            )
         }
+        guard copy == noErr else { throw SpeechError.invalidResponse }
+        var sample: CMSampleBuffer?
+        let status = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: frameCount,
+            presentationTimeStamp: CMTime(value: scheduledFrames, timescale: Self.sampleRate),
+            packetDescriptions: nil, sampleBufferOut: &sample
+        )
+        guard status == noErr, let sample else { throw SpeechError.invalidResponse }
+        return sample
     }
+
+    private func ensureRenderer() throws {
+        guard renderer == nil, policy.shouldCreateAudioGraph(for: .play) else { return }
+        // The provider and offline cache both supply 24 kHz little-endian signed PCM.
+        guard let pcm = AVAudioFormat(
+            commonFormat: .pcmFormatInt16, sampleRate: Double(Self.sampleRate), channels: 1, interleaved: true
+        ) else { throw SpeechError.invalidResponse }
+        var description = pcm.streamDescription.pointee
+        var format: CMAudioFormatDescription?
+        let status = CMAudioFormatDescriptionCreate(
+            allocator: nil, asbd: &description, layoutSize: 0, layout: nil,
+            magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format
+        )
+        guard status == noErr, let format else { throw SpeechError.invalidResponse }
+
+        let renderer = AVSampleBufferAudioRenderer()
+        renderer.audioTimePitchAlgorithm = .timeDomain
+        let synchronizer = AVSampleBufferRenderSynchronizer()
+        synchronizer.delaysRateChangeUntilHasSufficientMediaData = false
+        synchronizer.addRenderer(renderer)
+        synchronizer.setRate(0, time: .zero)
+        self.format = format
+        self.renderer = renderer
+        self.synchronizer = synchronizer
+        observeQueueChanges(for: renderer)
+    }
+
+    private func observeQueueChanges(for renderer: AVSampleBufferAudioRenderer) {
+        let generation = rendererGeneration
+        let observers = QueueObservers()
+        for name in [Notification.Name.AVSampleBufferAudioRendererWasFlushedAutomatically,
+                     .AVSampleBufferAudioRendererOutputConfigurationDidChange] {
+            let token = NotificationCenter.default.addObserver(forName: name, object: renderer, queue: nil) { [weak self] notification in
+                let flushTime = (notification.userInfo?[AVSampleBufferAudioRendererFlushTimeKey] as? NSValue)?.timeValue
+                Task { @MainActor [weak self] in
+                    guard let self, self.rendererGeneration == generation else { return }
+                    self.restoreQueue(from: flushTime)
+                }
+            }
+            observers.tokens.append(token)
+        }
+        queueObservers = observers
+    }
+
+    private func restoreQueue(from flushTime: CMTime?) {
+        guard let renderer, let synchronizer else { return }
+        let current = frame
+        let flushedFrame = flushTime.flatMap { $0.isNumeric ? Self.sourceFrame(at: $0) : nil } ?? current
+        let firstAvailable = queuedBuffers.first.map { Self.sourceFrame(at: $0.presentationTimeStamp) } ?? scheduledFrames
+        let resumeFrame = max(firstAvailable, min(flushedFrame, current))
+        synchronizer.setRate(0, time: .invalid)
+        // Serialize this flush and re-enqueue with incoming packets on the main actor.
+        renderer.flush()
+        prunePlayedBuffers(through: resumeFrame)
+        for buffer in queuedBuffers {
+            let skip = max(0, resumeFrame - Self.sourceFrame(at: buffer.presentationTimeStamp))
+            if skip == 0 {
+                renderer.enqueue(buffer)
+            } else {
+                let range = CFRange(location: Int(skip), length: buffer.numSamples - Int(skip))
+                var suffix: CMSampleBuffer?
+                let status = CMSampleBufferCopySampleBufferForRange(
+                    allocator: nil, sampleBuffer: buffer, sampleRange: range, sampleBufferOut: &suffix
+                )
+                guard status == noErr, let suffix else {
+                    playbackError = SpeechError.invalidResponse.localizedDescription
+                    onRenderChange?()
+                    return
+                }
+                renderer.enqueue(suffix)
+            }
+        }
+        updatePlaybackRate(anchoredAt: resumeFrame)
+        onRenderChange?()
+    }
+
     private func activateSession() throws {
         guard !sessionActive, policy.shouldActivate(for: .play) else { return }
         let session = AVAudioSession.sharedInstance()
@@ -142,26 +249,46 @@ import ReadingCore
         try session.setActive(true)
         sessionActive = true
     }
-    private func startEngine() throws {
-        ensureGraph()
-        try schedulePending()
-        try activateSession()
-        guard let engine, let node else { return }
-        if !engine.isRunning { try engine.start() }
-        applyTimePitch()
-        if !node.isPlaying { node.play() }
+    private func updatePlaybackRate(anchoredAt anchor: Int64? = nil) {
+        guard let synchronizer else { return }
+        let position = anchor ?? frame
+        let rate = playing && position < scheduledFrames ? currentRate : 0
+        if anchor != nil || (clockAnchor != nil && synchronizer.rate != rate) {
+            let hostTime = CMClock.hostTimeClock.time
+            clockAnchor = ClockAnchor(frame: position, hostTime: hostTime, rate: rate)
+            synchronizer.setRate(rate, time: CMTime(value: position, timescale: Self.sampleRate), atHostTime: hostTime)
+        } else if synchronizer.rate != rate {
+            synchronizer.setRate(rate, time: .invalid)
+        }
     }
+
     func play(rate: Double) {
-        currentRate = ListeningPlaybackRate(rate).value; playing = true
-        do { try startEngine() } catch { failureMessage = error.localizedDescription }
+        currentRate = Float(ListeningPlaybackRate(rate).value)
+        playing = true
+        do {
+            try activateSession()
+            try ensureRenderer()
+            try flush()
+        } catch {
+            playbackError = error.localizedDescription
+        }
     }
-    func pause() { playing = false; node?.pause() }
+    func pause() {
+        playing = false
+        updatePlaybackRate()
+    }
     func unload() {
-        epoch = UUID(); playing = false
-        node?.stop(); engine?.stop()
-        engine = nil; node = nil; pitch = nil
+        pause()
+        rendererGeneration = UUID()
+        queueObservers = nil
+        renderer?.flush()
+        renderer = nil
+        synchronizer = nil
+        format = nil
         segments = [:]; order = []; scheduling = 0
-        renderedFrames = 0; scheduledFrames = 0; clockBias = 0; failureMessage = nil
+        scheduledFrames = 0; playbackError = nil
+        queuedBuffers.removeAll()
+        clockAnchor = nil
         if sessionActive, policy.shouldDeactivate(for: .unload) {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             sessionActive = false

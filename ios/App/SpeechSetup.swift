@@ -57,7 +57,10 @@ import ReadingCore
                 await refreshStats()
             }
             if ProcessInfo.processInfo.arguments.contains("--ui-testing-server") { address = "http://localhost:4114"; await connect(player); return }
-            if ProcessInfo.processInfo.arguments.contains("--ui-testing-audio") { player.configure(service: FixtureStreamingSpeech(), transport: PCMPlaybackTransport()) }
+            if ProcessInfo.processInfo.arguments.contains("--ui-testing-audio") {
+                let stalls = ProcessInfo.processInfo.arguments.contains("--ui-testing-audio-underrun")
+                player.configure(service: FixtureStreamingSpeech(stalls: stalls), transport: PCMPlaybackTransport())
+            }
             return
         }
         #endif
@@ -211,6 +214,7 @@ struct SpeechSettings: View {
 #if DEBUG
 /// Exercises the real renderer without a provider account or any paid generation.
 private struct FixtureStreamingSpeech: SpeechService {
+    let stalls: Bool
     let voices = [SpeechVoice(id: "test-pcm", name: "Test audio", language: "en", descriptor: SpeechDescriptor(provider: "fixture", model: "pcm", voice: "tone", normalization: "off"))]
     let configurationID = "test-pcm"
     func generate(_ request: SpeechRequest) async throws -> SpeechResponse { throw SpeechError.unsupportedAudio }
@@ -218,13 +222,18 @@ private struct FixtureStreamingSpeech: SpeechService {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    for _ in 0..<40 {
+                    // Give XCUI time to interact with menus while playback is running.
+                    let packetCount = stalls ? 2 : 480
+                    for packet in 0..<packetCount {
                         try Task.checkCancellation()
                         var bytes = Data(capacity: 12000)
                         for index in 0..<6000 { var value = Int16(sin(Double(index) * 2 * .pi * 220 / 24000) * 300).littleEndian; withUnsafeBytes(of: &value) { bytes.append(contentsOf: $0) } }
-                        continuation.yield(.audio(bytes)); try await Task.sleep(for: .milliseconds(20))
+                        continuation.yield(.audio(bytes))
+                        if packet + 1 < packetCount {
+                            try await Task.sleep(for: stalls ? .seconds(4) : .milliseconds(2))
+                        }
                     }
-                    continuation.yield(.complete(duration: 10)); continuation.finish()
+                    continuation.yield(.complete(duration: Double(packetCount) / 4)); continuation.finish()
                 } catch { continuation.finish(throwing: error) }
             }
             continuation.onTermination = { _ in task.cancel() }

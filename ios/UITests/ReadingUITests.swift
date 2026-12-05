@@ -283,6 +283,11 @@ final class ReadingUITests: XCTestCase {
         app.buttons["expandPlayer"].tap()
         let playing = app.staticTexts["playbackStatus"]
         XCTAssertTrue(NSPredicate(format: "label == %@", "Playing").evaluate(with: playing) || XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Playing"), object: playing)], timeout: 10) == .completed)
+        app.buttons["playbackSpeed"].tap()
+        app.buttons["1.8×"].tap()
+        let fastElapsed = app.staticTexts["playbackElapsed"].label
+        let advances = NSPredicate(format: "label != %@", fastElapsed)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: advances, object: app.staticTexts["playbackElapsed"])], timeout: 5), .completed)
         app.buttons["playerPlayPause"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Paused"), object: playing)], timeout: 3), .completed, "Pause before background")
         app.buttons["playerPlayPause"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -302,6 +307,26 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Pause audio"].waitForExistence(timeout: 10))
         app.buttons["Done"].tap()
         app.buttons["Close listening player"].tap()
+    }
+
+    @MainActor func testRealPCMRendererFinishesAfterLateFinalPackets() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-ui-test-library", "--ui-testing-audio", "--ui-testing-audio-underrun"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["An offline test article"].waitForExistence(timeout: 15))
+        app.staticTexts["An offline test article"].tap()
+        app.buttons["Listen"].tap()
+        XCTAssertTrue(app.buttons["expandPlayer"].waitForExistence(timeout: 5))
+        app.buttons["expandPlayer"].tap()
+        let status = app.staticTexts["playbackStatus"]
+        let buffering = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Preparing this section…"), object: status
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [buffering], timeout: 4), .completed)
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Finished"), object: status
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 12), .completed)
     }
 
     @MainActor func testJumpToSpokenTextReturnsFromScrolledPositionWithoutResuming() throws {

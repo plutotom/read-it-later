@@ -2,25 +2,9 @@ import XCTest
 @testable import ReadingCore
 
 final class ListeningPlaybackRateTests: XCTestCase {
-    func testUnityBypassesTimePitchAndHoldsPitchAtZero() {
-        let rate = ListeningPlaybackRate(1)
-        XCTAssertEqual(rate.value, 1)
-        XCTAssertEqual(rate.timePitchRate, 1)
-        XCTAssertTrue(rate.bypassesTimeStretch)
-        XCTAssertEqual(ListeningPlaybackRate.pitchCents, 0)
-        XCTAssertEqual(ListeningPlaybackRate.overlap, 32)
-        XCTAssertEqual(ListeningPlaybackRate.sourceSampleRate, 24_000)
-        XCTAssertEqual(ListeningPlaybackRate.timeStretchSampleRate, 48_000)
-        XCTAssertGreaterThan(ListeningPlaybackRate.timeStretchSampleRate, ListeningPlaybackRate.sourceSampleRate)
-    }
-
-    func testFasterRatesStretchTimeWithoutPitchCompensation() {
-        for value in [0.5, 0.8, 1.25, 1.5, 2, 2.5, 3] as [Double] {
-            let rate = ListeningPlaybackRate(value)
-            XCTAssertEqual(rate.value, value)
-            XCTAssertEqual(rate.timePitchRate, Float(value))
-            XCTAssertEqual(ListeningPlaybackRate.pitchCents, 0, "TimePitch.rate preserves pitch; cents must stay 0 at \(value)×")
-            XCTAssertEqual(rate.bypassesTimeStretch, value == 1)
+    func testRetainsSupportedPlaybackRates() {
+        for value in [0.5, 0.8, 1, 1.25, 1.5, 1.8, 2, 2.5, 3] as [Double] {
+            XCTAssertEqual(ListeningPlaybackRate(value).value, value)
         }
     }
 
@@ -29,8 +13,6 @@ final class ListeningPlaybackRateTests: XCTestCase {
         XCTAssertEqual(ListeningPlaybackRate(4).value, 3)
         XCTAssertEqual(ListeningPlaybackRate(.nan).value, 1)
         XCTAssertEqual(ListeningPlaybackRate(.infinity).value, 1)
-        XCTAssertTrue(ListeningPlaybackRate(1.0000000001).bypassesTimeStretch)
-        XCTAssertFalse(ListeningPlaybackRate(1.25).bypassesTimeStretch)
     }
 
     func testSpeechRequestIdentityDoesNotIncludePlaybackSpeed() {

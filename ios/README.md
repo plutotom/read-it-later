@@ -385,11 +385,12 @@ Published audio and queued uploads remain stored. See `docs/audio-usage.md`.
 ### Implementation and verification
 
 `SpeechService.stream` supplies incremental events; the completed `generate` method remains
-for compatibility. `PCMPlaybackTransport` schedules buffers through AVAudioEngine and
-AVAudioUnitTimePitch, but it creates that graph and activates `.playback` / `.spokenAudio`
+for compatibility. `PCMPlaybackTransport` queues PCM through AVSampleBufferAudioRenderer
+with the time-domain pitch algorithm. It creates the renderer and activates `.playback` / `.spokenAudio`
 only on explicit play—not at launch, while browsing, while reading, or while prefetching.
 Pause keeps the session for lock-screen controls; close deactivates it and notifies other apps.
-Render callbacks queue sections independently of the 100 ms UI ticker.
+Network callbacks queue sections. The playback ticker reads the renderer’s clock, and the
+transport restores queued PCM after speed or audio output changes that flush the renderer.
 `BackendSpeechService` validates frames and persists complete chunks. `SimulatedSpeechService`
 remains silent and deterministic. The UI-test-only PCM fixture exercises the real renderer
 without making paid requests.
