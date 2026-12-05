@@ -116,7 +116,7 @@ struct LibraryView: View {
             .refreshable { await model.resume() }
         }
         .sensoryFeedback(.success, trigger: savedFeedback?.id) { _, value in value != nil }
-        .fullScreenCover(isPresented: $showingPlayer) { ListeningPlayerView(player: player) }
+        .sheet(isPresented: $showingPlayer) { ListeningPlayerView(player: player) }
         .task { await model.resume() }
         .onChange(of: phase) { _, value in
             if value == .active { Task { await model.resume() } }
