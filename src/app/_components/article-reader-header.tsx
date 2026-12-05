@@ -10,14 +10,20 @@ import Link from "next/link";
 import { type Article } from "~/types/article";
 import { ReadingSettings } from "./reading-settings";
 import { Button } from "~/components/ui/button";
-import { Settings, ArrowLeft, List } from "lucide-react";
+import {
+  Settings,
+  ArrowLeft,
+  List,
+  Archive,
+  ArchiveRestore,
+} from "lucide-react";
 import { type ArticleViewMode } from "~/lib/article-web-view";
-import { api } from "~/trpc/react";
 import { useRouter } from "next/navigation";
 import { getReturnToLabel, sanitizeReturnTo } from "~/lib/article-navigation";
 import { withViewTransition } from "~/lib/with-view-transition";
 import { ParaToggle } from "./para-toggle";
 import { useParaEnabled } from "~/hooks/use-para-enabled";
+import { useLibraryActions } from "../_hooks/use-library-actions";
 import { ArticleActionsMenu } from "./article-actions-menu";
 import { useDeleteArticle } from "../_hooks/use-delete-article";
 import { cn } from "~/lib/utils";
@@ -56,22 +62,8 @@ export function ArticleReaderHeader({
 }: ArticleReaderHeaderProps) {
   const returnTo = sanitizeReturnTo(returnToProp ?? null);
   const { paraEnabled } = useParaEnabled();
-  const utils = api.useUtils();
   const router = useRouter();
-  const { mutate: archive } = api.article.archive.useMutation({
-    onSuccess: () => {
-      void utils.article.get.invalidate({ id: article.id });
-      void utils.article.getAll.invalidate();
-      void utils.article.getArchived.invalidate();
-    },
-  });
-  const { mutate: unarchive } = api.article.unarchive.useMutation({
-    onSuccess: () => {
-      void utils.article.get.invalidate({ id: article.id });
-      void utils.article.getAll.invalidate();
-      void utils.article.getArchived.invalidate();
-    },
-  });
+  const libraryActions = useLibraryActions();
   const { mutate: deleteArticle } = useDeleteArticle({
     // Navigate the instant the article is removed from the cache, rather than
     // waiting for the server round-trip to finish.
@@ -169,14 +161,36 @@ export function ArticleReaderHeader({
             <Settings className="h-4 w-4" />
           </Button>
 
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="text-foreground-soft h-10 w-10 rounded-full sm:h-8 sm:w-8"
+            aria-label={
+              article.isArchived ? "Back to Queue" : "Archive article"
+            }
+            disabled={libraryActions.isPending}
+            onClick={() =>
+              libraryActions.changeQueue({
+                id: article.id,
+                action: article.isArchived ? "restore" : "archive",
+              })
+            }
+          >
+            {article.isArchived ? (
+              <ArchiveRestore className="h-4 w-4" />
+            ) : (
+              <Archive className="h-4 w-4" />
+            )}
+          </Button>
+
           <ArticleActionsMenu
             article={article}
             alwaysVisible
             showShare
             viewMode={viewMode}
             onViewModeChange={onViewModeChange}
-            onArchive={() => archive({ id: article.id })}
-            onUnarchive={() => unarchive({ id: article.id })}
+            libraryActions={libraryActions}
             onDelete={() => deleteArticle({ id: article.id })}
             className="text-foreground-soft hover:bg-foreground/10 hover:text-foreground"
           />

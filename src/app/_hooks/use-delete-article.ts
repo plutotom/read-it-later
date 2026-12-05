@@ -3,7 +3,7 @@
 import { api } from "~/trpc/react";
 
 /**
- * Optimistic article deletion shared across the inbox list and the reader.
+ * Optimistic article deletion shared across the library and the reader.
  *
  * The article is removed from the `getAll`/`getArchived` caches immediately
  * (so the UI updates and any navigation lands on an already-updated list),
@@ -49,8 +49,7 @@ export function useDeleteArticle(options?: {
       }
     },
     onSettled: () => {
-      void utils.article.getAll.invalidate();
-      void utils.article.getArchived.invalidate();
+      void utils.article.invalidate();
     },
   });
 }

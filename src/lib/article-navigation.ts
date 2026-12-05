@@ -30,7 +30,8 @@ export function sanitizeReturnTo(from: string | null): string {
 }
 
 export function getReturnToLabel(returnTo: string): string {
-  if (returnTo === "/") return "Back to Inbox";
+  if (returnTo === "/") return "Back to Queue";
+  if (returnTo === "/favorites") return "Back to Favorites";
   if (returnTo === "/archived") return "Back to Archive";
   if (returnTo.startsWith("/search")) return "Back to search";
   if (returnTo.startsWith("/folder/")) return "Back to folder";

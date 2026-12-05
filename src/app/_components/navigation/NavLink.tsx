@@ -32,6 +32,7 @@ export function NavLink({ item, variant = "desktop", onClick }: NavLinkProps) {
   if (variant === "sidebar") {
     return (
       <button
+        aria-current={isActive ? "page" : undefined}
         onClick={handleClick}
         className={cn(
           "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all duration-200",
@@ -57,6 +58,7 @@ export function NavLink({ item, variant = "desktop", onClick }: NavLinkProps) {
     <Button
       variant="ghost"
       size="sm"
+      aria-current={isActive ? "page" : undefined}
       onClick={handleClick}
       className={cn(
         "text-foreground-soft transition-all duration-200",

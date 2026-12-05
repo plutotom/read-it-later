@@ -66,7 +66,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("keeps unread as a filter on Inbox, not a destination", async () => {
+it("keeps unread as a filter on the Queue", async () => {
   await act(async () => {
     root.render(
       <ArticleList
@@ -100,7 +100,7 @@ it("keeps unread as a filter on Inbox, not a destination", async () => {
   expect(container.textContent).not.toContain("Already read");
 });
 
-it("does not show the unread chip outside Inbox", async () => {
+it("does not show the unread chip outside the Queue", async () => {
   await act(async () => {
     root.render(
       <ArticleList
@@ -115,4 +115,39 @@ it("does not show the unread chip outside Inbox", async () => {
   ).toBe(false);
   expect(container.querySelector("[data-unread]")).toBeNull();
   expect(container.textContent).not.toContain("Unread");
+});
+
+it("renders the saved queue order even when articles were added in a different order", async () => {
+  const libraryActions = {
+    changeQueue: vi.fn(),
+    setFavorite: vi.fn(),
+    setTags: vi.fn(),
+    isPending: false,
+  };
+  await act(async () => {
+    root.render(
+      <ArticleList
+        articles={[
+          article({
+            id: "first",
+            title: "Read this first",
+            createdAt: new Date(0),
+          }),
+          article({
+            id: "second",
+            title: "Newly saved",
+            createdAt: new Date(1),
+          }),
+        ]}
+        showSearch={false}
+        showUnreadFilter
+        libraryActions={libraryActions}
+      />,
+    );
+  });
+  const titles = [...container.querySelectorAll("[data-unread]")].map(
+    (node) => node.textContent,
+  );
+  expect(titles).toEqual(["Read this first", "Newly saved"]);
+  expect(container.textContent).toContain("Unread");
 });
