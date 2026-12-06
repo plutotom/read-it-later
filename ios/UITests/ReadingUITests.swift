@@ -283,6 +283,19 @@ final class ReadingUITests: XCTestCase {
         app.buttons["expandPlayer"].tap()
         let playing = app.staticTexts["playbackStatus"]
         XCTAssertTrue(NSPredicate(format: "label == %@", "Playing").evaluate(with: playing) || XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Playing"), object: playing)], timeout: 10) == .completed)
+        // A live progress animation can keep XCTest waiting for the speed menu to idle.
+        let toggle = app.buttons["playerPlayPause"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let paused = NSPredicate(format: "label == %@", "Paused")
+        toggle.tap()
+        guard XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: paused, object: playing)], timeout: 5) == .completed else {
+            return XCTFail("Playback did not pause before opening the speed menu")
+        }
+        app.buttons["playbackSpeed"].tap()
+        app.buttons["1.8×"].tap()
+        toggle.tap()
+        let fastElapsed = app.staticTexts["playbackElapsed"].label
+        let advances = NSPredicate(format: "label != %@", fastElapsed)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: advances, object: app.staticTexts["playbackElapsed"])], timeout: 5), .completed)
         app.buttons["playerPlayPause"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Paused"), object: playing)], timeout: 3), .completed, "Pause before background")
         app.buttons["playerPlayPause"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -304,6 +317,26 @@ final class ReadingUITests: XCTestCase {
         app.buttons["Close listening player"].tap()
     }
 
+    @MainActor func testRealPCMRendererFinishesAfterLateFinalPackets() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-ui-test-library", "--ui-testing-audio", "--ui-testing-audio-underrun"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["An offline test article"].waitForExistence(timeout: 15))
+        app.staticTexts["An offline test article"].tap()
+        app.buttons["Listen"].tap()
+        XCTAssertTrue(app.buttons["expandPlayer"].waitForExistence(timeout: 5))
+        app.buttons["expandPlayer"].tap()
+        let status = app.staticTexts["playbackStatus"]
+        let buffering = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Preparing this section…"), object: status
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [buffering], timeout: 4), .completed)
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Finished"), object: status
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 12), .completed)
+    }
+
     @MainActor func testJumpToSpokenTextReturnsFromScrolledPositionWithoutResuming() throws {
         let app = launchLongReader()
         app.buttons["startListening"].tap()
@@ -323,7 +356,10 @@ final class ReadingUITests: XCTestCase {
         attachment.name = "Spoken text above mini player"
         attachment.lifetime = .keepAlways
         add(attachment)
-        app.buttons["readerBack"].tap()
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: center)
+        XCTAssertTrue(app.navigationBars["Paper Drive"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["expandPlayer"].waitForExistence(timeout: 5), "The library must keep its mini player after leaving the reader")
         XCTAssertEqual(app.buttons.matching(identifier: "expandPlayer").count, 1)
         XCTAssertFalse(jump.exists)
@@ -359,7 +395,7 @@ final class ReadingUITests: XCTestCase {
         app.buttons["expandPlayer"].tap()
         seekAndPause()
         XCTAssertTrue(jump.waitForExistence(timeout: 5), "Finishing must not erase the cached offscreen direction needed after seeking")
-        app.buttons["readerBack"].tap()
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
         app.cells.containing(.staticText, identifier: "An offline test article").firstMatch.tap()
         XCTAssertTrue(jump.waitForExistence(timeout: 5), "Reopening a paused article must restore the offscreen control")
         assertJumpIsAboveMiniPlayer(app)
@@ -401,7 +437,8 @@ final class ReadingUITests: XCTestCase {
         play.tap()
         let expand = app.buttons["expandPlayer"]
         XCTAssertTrue(expand.waitForExistence(timeout: 5))
-        expand.tap()
+        let miniPlayerCenter = expand.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        miniPlayerCenter.press(forDuration: 0.05, thenDragTo: miniPlayerCenter.withOffset(CGVector(dx: 0, dy: -100)))
         XCTAssertTrue(app.staticTexts["Silent listening preview"].waitForExistence(timeout: 5))
         app.buttons["playerPlayPause"].tap()
         XCTAssertEqual(app.staticTexts["playbackStatus"].label, "Paused")
@@ -418,11 +455,15 @@ final class ReadingUITests: XCTestCase {
         attachment.name = "Silent listening player"
         attachment.lifetime = .keepAlways
         add(attachment)
-        app.buttons["Done"].tap()
-        app.buttons["readerBack"].tap()
+        let sheetHeader = app.navigationBars["Listening"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        sheetHeader.press(forDuration: 0.05, thenDragTo: sheetHeader.withOffset(CGVector(dx: 0, dy: 500)))
+        XCTAssertTrue(app.navigationBars["Listening"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pause preview"].waitForExistence(timeout: 5), "Collapsing the sheet must keep audio playing")
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
         XCTAssertTrue(expand.waitForExistence(timeout: 5))
-        app.buttons["Close listening player"].tap()
-        XCTAssertFalse(expand.exists)
+        let miniPlayerTop = expand.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        miniPlayerTop.press(forDuration: 0.05, thenDragTo: miniPlayerTop.withOffset(CGVector(dx: 0, dy: 50)))
+        XCTAssertTrue(expand.waitForNonExistence(timeout: 5))
     }
 
     @MainActor func testArticleContextMenuDeleteCanBeCancelled() throws {
@@ -528,7 +569,7 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(article.waitForExistence(timeout: 15))
         article.tap()
         XCTAssertTrue(app.buttons["startListening"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["readerBack"].exists)
+        XCTAssertTrue(app.navigationBars.firstMatch.buttons.firstMatch.exists)
         XCTAssertTrue(app.buttons["Reading options"].waitForExistence(timeout: 5))
         app.buttons["Reading options"].tap()
         XCTAssertTrue(app.otherElements["readerOverflowMenu"].waitForExistence(timeout: 5) || app.buttons["View original site"].waitForExistence(timeout: 5))

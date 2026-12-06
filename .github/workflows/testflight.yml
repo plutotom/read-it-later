@@ -49,10 +49,9 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     env:
-      # project.yml is 0.2.1 (23). Offset + GITHUB_RUN_NUMBER must land on 23+
-      # so TestFlight gets a new version line, not another 0.2.0 (16).
-      # Next dispatch is run 12 → 11 + 12 = 23.
-      TESTFLIGHT_BUILD_OFFSET: "11"
+      # Local TestFlight build 26 is reserved for the time-domain audio release.
+      # The next manual dispatch is run 13, which must use build 27 or higher.
+      TESTFLIGHT_BUILD_OFFSET: "14"
       APP_GROUP: group.com.isaiahproctor.readitlater
       APPLE_TEAM_ID: 3CVY7K9AJ6
 

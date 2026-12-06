@@ -110,7 +110,7 @@ cancel an upload already in progress.
    device signing). The job then ad-hoc-signs the app and Share Extension with
    `codesign --generate-entitlement-der` so the binary carries
    `group.com.isaiahproctor.readitlater`, and writes xcent. Marketing version
-   stays `MARKETING_VERSION` in `project.yml` (currently 0.2.1). The build
+   stays `MARKETING_VERSION` in `project.yml` (currently 0.2.2). The build
    number is `TESTFLIGHT_BUILD_OFFSET + github.run_number`, passed only to
    `xcodebuild` — nothing is committed back.
 6. Cloud-signs a **local IPA**, then fails the job unless that IPA’s code
@@ -385,11 +385,12 @@ Published audio and queued uploads remain stored. See `docs/audio-usage.md`.
 ### Implementation and verification
 
 `SpeechService.stream` supplies incremental events; the completed `generate` method remains
-for compatibility. `PCMPlaybackTransport` schedules buffers through AVAudioEngine and
-AVAudioUnitTimePitch, but it creates that graph and activates `.playback` / `.spokenAudio`
+for compatibility. `PCMPlaybackTransport` queues PCM through AVSampleBufferAudioRenderer
+with the time-domain pitch algorithm. It creates the renderer and activates `.playback` / `.spokenAudio`
 only on explicit play—not at launch, while browsing, while reading, or while prefetching.
 Pause keeps the session for lock-screen controls; close deactivates it and notifies other apps.
-Render callbacks queue sections independently of the 100 ms UI ticker.
+Network callbacks queue sections. The playback ticker reads the renderer’s clock, and the
+transport restores queued PCM after speed or audio output changes that flush the renderer.
 `BackendSpeechService` validates frames and persists complete chunks. `SimulatedSpeechService`
 remains silent and deterministic. The UI-test-only PCM fixture exercises the real renderer
 without making paid requests.

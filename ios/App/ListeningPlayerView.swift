@@ -31,6 +31,23 @@ struct MiniListeningPlayer: View {
         .padding(.horizontal, 16).padding(.vertical, 6)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(.primary.opacity(0.08)))
+        .overlay(alignment: .top) {
+            Capsule()
+                .fill(.secondary.opacity(0.45))
+                .frame(width: 30, height: 3)
+                .padding(.top, 4)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture().onEnded { drag in
+                let vertical = drag.translation.height
+                guard abs(vertical) > abs(drag.translation.width), abs(vertical) >= 36 else { return }
+                if vertical < 0 { expand() }
+                else { player.close() }
+            }
+        )
         .padding(.horizontal, 12).padding(.bottom, 6)
     }
 }
