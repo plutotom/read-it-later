@@ -3,10 +3,12 @@ import { useContext, useEffect, useMemo } from "react";
 import { cn } from "~/lib/utils";
 import { AddArticleForm } from "./add-article-form";
 import { api } from "~/trpc/react";
-import {
-  patchArticleInListCache,
-  prependArticleToListCache,
-} from "~/lib/article-query-cache";
+import Link from "next/link";
+import { toast } from "~/hooks/use-toast";
+import { ToastAction } from "~/components/ui/toast";
+import { buildArticlePath } from "~/lib/article-navigation";
+import type { ArticleSaveDestination } from "~/schemas/article";
+import type { Article } from "~/types/article";
 import { X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 
@@ -42,38 +44,33 @@ export function AddArticleFormCard() {
 
   const { data: folders } = api.folder.getAll.useQuery(undefined, {
     staleTime: 60_000,
+    enabled: isAddFormOpen && !isMetadataMode,
   });
+
+  const afterSave = async (article: Article) => {
+    handleClose();
+    const returnTo = article.isArchived ? "/archived" : "/";
+    toast({
+      title: article.isArchived ? "Saved to Archive" : "Saved to Queue",
+      action: (
+        <ToastAction altText="Read saved article" asChild>
+          <Link href={buildArticlePath(article.id, returnTo)}>Read now</Link>
+        </ToastAction>
+      ),
+    });
+    await utils.article.invalidate();
+  };
 
   const createArticle = api.article.create.useMutation({
-    onSuccess: async (newArticle) => {
-      if (newArticle) {
-        await prependArticleToListCache(utils, newArticle);
-      } else {
-        await utils.article.getAll.refetch();
-      }
-      handleClose();
-    },
+    onSuccess: afterSave,
   });
-
   const createArticleFromText = api.article.createFromText.useMutation({
-    onSuccess: async (newArticle) => {
-      if (newArticle) {
-        await prependArticleToListCache(utils, newArticle);
-      } else {
-        await utils.article.getAll.refetch();
-      }
-      handleClose();
-    },
+    onSuccess: afterSave,
   });
   const updateArticleMetadata = api.article.updateMetadata.useMutation({
-    onSuccess: async (result) => {
-      if (result.article) {
-        await patchArticleInListCache(utils, result.article);
-        await utils.article.get.invalidate({ id: result.article.id });
-      } else {
-        await utils.article.getAll.refetch();
-      }
+    onSuccess: async () => {
       handleClose();
+      await utils.article.invalidate();
     },
   });
   const handleArticleSubmit = async (data: {
@@ -84,6 +81,7 @@ export function AddArticleFormCard() {
     publishedAt?: Date;
     folderId?: string;
     tags?: string[];
+    destination?: ArticleSaveDestination;
   }) => {
     if (metadataEditArticle) {
       await updateArticleMetadata.mutateAsync({
@@ -100,6 +98,7 @@ export function AddArticleFormCard() {
         publishedAt: data.publishedAt,
         folderId: data.folderId,
         tags: data.tags,
+        destination: data.destination,
         url: data.url,
       });
     } else if (data.url) {
@@ -108,6 +107,7 @@ export function AddArticleFormCard() {
         url: data.url,
         folderId: data.folderId,
         tags: data.tags,
+        destination: data.destination,
       });
     }
   };
@@ -129,6 +129,8 @@ export function AddArticleFormCard() {
         : undefined,
     [metadataEditArticle],
   );
+
+  if (!isOpen) return null;
 
   return (
     <div
