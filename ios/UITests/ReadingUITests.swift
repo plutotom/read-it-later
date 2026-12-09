@@ -569,6 +569,8 @@ final class ReadingUITests: XCTestCase {
         let app = launchFreshApp()
         let article = app.staticTexts["An offline test article"]
         XCTAssertTrue(article.waitForExistence(timeout: 15))
+        let libraryPicker = app.segmentedControls.firstMatch
+        let pickerY = libraryPicker.frame.minY
         article.tap()
         app.buttons["Reading options"].tap()
         app.buttons["Edit tags"].tap()
@@ -578,9 +580,10 @@ final class ReadingUITests: XCTestCase {
         tags.typeText("reference")
         app.buttons["Save"].tap()
         app.buttons["Reading options"].tap()
-        app.buttons["Archive"].tap()
+        app.buttons["readerMenuArchive"].tap()
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
         XCTAssertFalse(article.exists)
+        XCTAssertEqual(libraryPicker.frame.minY, pickerY, accuracy: 2, "Undo must not shift the library picker")
         app.segmentedControls.buttons["Search"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))

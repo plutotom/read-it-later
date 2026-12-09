@@ -103,25 +103,7 @@ struct LibraryView: View {
             .listStyle(.plain)
             .navigationDestination(item: $openReaderID) { readerView(for: $0) }
             .safeAreaInset(edge: .top) {
-                if let archivedID = archivedToUndo {
-                    HStack {
-                        Label("Archived", systemImage: "archivebox")
-                        Spacer()
-                        Button("Undo") {
-                            if model.mutate({ try $0.setArchived(id: archivedID, archived: false, keepQueuePosition: true) }) {
-                                archivedToUndo = nil
-                            }
-                        }
-                        .fontWeight(.semibold)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial)
-                    .task(id: archivedID) {
-                        do { try await Task.sleep(for: .seconds(7)) } catch { return }
-                        archivedToUndo = nil
-                    }
-                } else if let feedback = savedFeedback,
+                if let feedback = savedFeedback,
                    let article = model.articles.first(where: { $0.id == feedback.articleID }) {
                     SavedArticleNotice(article: article, wasAlreadySaved: feedback.wasAlreadySaved,
                                        isDownloading: model.downloading.contains(article.id), onRead: {
@@ -132,6 +114,15 @@ struct LibraryView: View {
                     }
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
+            }
+            .overlay(alignment: .bottom) {
+                ZStack {
+                    if let archivedID = archivedToUndo {
+                        archiveNotice(for: archivedID)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: archivedToUndo != nil)
             }
             .safeAreaInset(edge: .bottom) {
                 if player.document != nil { MiniListeningPlayer(player: player) { showingPlayer = true } }
@@ -221,6 +212,41 @@ struct LibraryView: View {
                 deleteTarget = nil
             }
             Button("Cancel", role: .cancel) { deleteTarget = nil }
+        }
+    }
+
+    private func archiveNotice(for archivedID: String) -> some View {
+        HStack(spacing: 12) {
+            Label("Archived", systemImage: "archivebox")
+                .font(.subheadline.weight(.medium))
+            Spacer(minLength: 8)
+            Button {
+                if model.mutate({ try $0.setArchived(id: archivedID, archived: false, keepQueuePosition: true) }) {
+                    archivedToUndo = nil
+                }
+            } label: {
+                Text("Undo")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.accentColor)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 2)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(.separator, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .task(id: archivedID) {
+            AccessibilityNotification.Announcement("Archived. Undo is available.").post()
+            do { try await Task.sleep(for: .seconds(7)) } catch { return }
+            archivedToUndo = nil
         }
     }
 
