@@ -18,7 +18,11 @@ struct LibraryView: View {
     @State private var showingPlayer = false
     @Environment(\.scenePhase) private var phase
     @State private var search = ""
-    @State private var filter = ArticleLibraryFilter.inbox.rawValue
+    @State private var filter = ArticleLibraryFilter.queue
+    @State private var selectedTag: String?
+    @State private var tagTarget: Article?
+    @State private var archivedToUndo: String?
+    @State private var openReaderID: String?
     @State private var adding = false
     @State private var settings = false
     @State private var savedFeedback: SavedArticleFeedback?
@@ -27,22 +31,32 @@ struct LibraryView: View {
     @State private var exportDocument = LibraryExport(data: Data())
     @State private var exporting = false
 
+    private var allTags: [String] {
+        var seen = Set<String>()
+        return model.articles.flatMap { $0.tags ?? [] }
+            .filter { seen.insert($0.lowercased()).inserted }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     private var filtered: [Article] {
-        model.articles.filter {
-            (ArticleLibraryFilter(rawValue: filter) ?? .inbox).includes($0) &&
-            (search.isEmpty || "\($0.title) \($0.url) \($0.text) \(model.annotationSyncEnabled ? model.noteSearchText[$0.id] ?? "" : $0.note)".localizedCaseInsensitiveContains(search))
+        let matches = model.articles.filter { article in
+            guard filter.includes(article) else { return false }
+            guard filter == .search else { return true }
+            let tags = article.tags ?? []
+            if let selectedTag, !tags.contains(where: { $0.caseInsensitiveCompare(selectedTag) == .orderedSame }) {
+                return false
+            }
+            let notes = model.annotationSyncEnabled ? model.noteSearchText[article.id] ?? "" : article.note
+            return search.isEmpty || ([article.title, article.url, article.text, notes] + tags)
+                .contains { $0.localizedCaseInsensitiveContains(search) }
         }
+        return filter == .queue ? ArticleQueue.inReadingOrder(matches) : matches
     }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("A little space to read.").font(.title2.bold())
-                        Text("\(model.articles.filter(\.isDownloaded).count) saved offline · On this iPhone")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }.padding(.vertical, 8)
                     if model.syncEnabled {
                         if model.pendingChanges > 0 {
                             HStack(spacing: 6) {
@@ -54,51 +68,66 @@ struct LibraryView: View {
                         if let message = model.syncError { Text(message).font(.caption).foregroundStyle(.orange) }
                     }
                     Picker("Library", selection: $filter) {
-                        ForEach(ArticleLibraryFilter.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
-                    }.pickerStyle(.segmented)
+                        ForEach(ArticleLibraryFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowSeparator(.hidden)
+
+                    if filter == .search, !allTags.isEmpty {
+                        Picker("Filter by tag", selection: $selectedTag) {
+                            Text("All tags").tag(nil as String?)
+                            ForEach(allTags, id: \.self) { Text($0).tag(Optional($0)) }
+                        }
+                    }
                 }
+
                 if filtered.isEmpty {
-                    if !search.isEmpty {
+                    switch filter {
+                    case .queue:
+                        ContentUnavailableView("Queue is empty", systemImage: "text.line.first.and.arrowtriangle.forward",
+                                               description: Text("Save a link with + or share one from Safari."))
+                    case .favorites:
+                        ContentUnavailableView("No favorites yet", systemImage: "star",
+                                               description: Text("Star an article to find it here."))
+                    case .archive:
+                        ContentUnavailableView("Archive is empty", systemImage: "archivebox")
+                    case .search:
                         ContentUnavailableView.search(text: search)
-                    } else if filter == ArticleLibraryFilter.archive.rawValue {
-                        ContentUnavailableView("Archive is empty", systemImage: "archivebox", description: Text("Articles you archive from Inbox appear here."))
-                    } else {
-                        ContentUnavailableView("Your next good read", systemImage: "books.vertical", description: Text("Save a link with + or share one from Safari. Downloaded text stays available offline."))
                     }
                 }
+
                 ForEach(filtered) { article in
-                    NavigationLink {
-                        ReaderView(model: model, id: article.id, expandPlayer: { showingPlayer = true })
-                    } label: {
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(URL(string: article.url)?.host ?? article.url)
-                                .font(.caption).foregroundStyle(.secondary)
-                            Text(article.title).font(.headline).fontWeight(article.isArchived || article.isRead ? .regular : .semibold).lineLimit(3)
-                            HStack {
-                                Label(article.isDownloaded ? "Text available offline" : "Link saved", systemImage: article.isDownloaded ? "checkmark.circle" : "link")
-                                if model.downloading.contains(article.id) { ProgressView() }
-                            }.font(.caption).foregroundStyle(.secondary)
-                            if article.error != nil { Text("Download needs attention").font(.caption).foregroundStyle(.orange) }
-                        }.padding(.vertical, 7)
-                    }
-                    // First button on each edge is the full-swipe action (read / archive).
-                    // Native Label buttons adopt Mail's rounded icon-and-title presentation on iOS 26.
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                        Button { model.mutate { try $0.toggleRead(id: article.id) } } label: { Label(ArticleSwipeAction.read(for: article).title, systemImage: ArticleSwipeAction.read(for: article).systemImage) }.tint(.blue).accessibilityLabel(ArticleSwipeAction.read(for: article).accessibilityLabel)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button { model.mutate { try $0.toggleArchived(id: article.id) } } label: { Label(ArticleSwipeAction.archive(for: article).title, systemImage: ArticleSwipeAction.archive(for: article).systemImage) }.tint(.gray).accessibilityLabel(ArticleSwipeAction.archive(for: article).accessibilityLabel)
-                        Button(role: .destructive) { deleteTarget = article } label: { Label(ArticleSwipeAction.delete.title, systemImage: ArticleSwipeAction.delete.systemImage) }.accessibilityLabel(ArticleSwipeAction.delete.accessibilityLabel)
-                    }
-                    // Press-and-hold: Share, Copy link, Delete. Delete uses the same confirmation as swipe.
-                    .articleContextMenu(article: article) { deleteTarget = article }
+                    articleRow(article)
                 }
             }
+            .listStyle(.plain)
+            .navigationDestination(item: $openReaderID) { readerView(for: $0) }
             .safeAreaInset(edge: .top) {
-                if let feedback = savedFeedback,
+                if let archivedID = archivedToUndo {
+                    HStack {
+                        Label("Archived", systemImage: "archivebox")
+                        Spacer()
+                        Button("Undo") {
+                            if model.mutate({ try $0.setArchived(id: archivedID, archived: false, keepQueuePosition: true) }) {
+                                archivedToUndo = nil
+                            }
+                        }
+                        .fontWeight(.semibold)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial)
+                    .task(id: archivedID) {
+                        do { try await Task.sleep(for: .seconds(7)) } catch { return }
+                        archivedToUndo = nil
+                    }
+                } else if let feedback = savedFeedback,
                    let article = model.articles.first(where: { $0.id == feedback.articleID }) {
                     SavedArticleNotice(article: article, wasAlreadySaved: feedback.wasAlreadySaved,
-                                       isDownloading: model.downloading.contains(article.id)) {
+                                       isDownloading: model.downloading.contains(article.id), onRead: {
+                        savedFeedback = nil
+                        openReaderID = article.id
+                    }) {
                         withAnimation(saveFeedbackAnimation) { savedFeedback = nil }
                     }
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
@@ -109,6 +138,12 @@ struct LibraryView: View {
             }
             .navigationTitle("Paper Drive")
             .searchable(text: $search, prompt: "Search your library")
+            .onChange(of: search) { _, value in
+                if !value.isEmpty { filter = .search }
+            }
+            .sheet(item: $tagTarget) { article in
+                ArticleTagsSheet(article: article, model: model)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { settings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings") }
                 ToolbarItem(placement: .topBarTrailing) { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Save a link").disabled(!model.available) }
@@ -147,7 +182,7 @@ struct LibraryView: View {
                             if let date = model.lastSync { LabeledContent("Last synced") { Text(date, style: .relative) } }
                             if let message = model.syncError { Text(message).foregroundStyle(.orange) }
                             Button(model.syncing ? "Syncing…" : "Sync now") { Task { await model.synchronize() } }.disabled(model.syncing).accessibilityIdentifier("syncNow")
-                            Text("Articles, read and archive state, notes, highlights and deletions sync with your web account. Offline edits stay queued for this account. Saved quotes remain available when their original position cannot be verified.").font(.footnote).foregroundStyle(.secondary)
+                            Text("Articles, favorites, archive, notes, highlights and deletions sync with your web account. Queue order and tags are stored on this device. Offline edits stay queued for this account. Saved quotes remain available when their original position cannot be verified.").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                     Section("Native reader") {
@@ -189,6 +224,104 @@ struct LibraryView: View {
         }
     }
 
+    private func readerView(for id: String) -> some View {
+        ReaderView(model: model, id: id, expandPlayer: { showingPlayer = true }, onArchived: {
+            filter = .queue
+            archivedToUndo = id
+        })
+    }
+
+    private func articleRow(_ article: Article) -> some View {
+        let favorite = ArticleSwipeAction.favorite(for: article)
+        let archive = ArticleSwipeAction.archive(for: article)
+        return HStack(spacing: 8) {
+            NavigationLink {
+                readerView(for: article.id)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.plaintext")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 36)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(article.title).font(.headline).lineLimit(3)
+                        HStack(spacing: 6) {
+                            Text(URL(string: article.url)?.host ?? article.url).lineLimit(1)
+                            if ArticleQueue.showsContinueReading(at: model.readingProgress[article.id]) {
+                                Text("· Continue reading").layoutPriority(1)
+                            }
+                            if model.downloading.contains(article.id) { ProgressView().controlSize(.small) }
+                            if article.error != nil {
+                                Image(systemName: "exclamationmark.circle")
+                                    .foregroundStyle(.orange)
+                                    .accessibilityLabel("Download needs attention")
+                            }
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                    if article.isFavorite {
+                        Image(systemName: "star.fill").font(.caption).foregroundStyle(.orange)
+                            .accessibilityLabel("Favorite")
+                    }
+                }
+            }
+            Menu {
+                organizationActions(article)
+            } label: {
+                Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Article actions")
+            .accessibilityIdentifier("queueArticleActions")
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button { model.mutate { try $0.toggleFavorite(id: article.id) } } label: {
+                Label(favorite.title, systemImage: favorite.systemImage)
+            }.tint(.orange).accessibilityLabel(favorite.accessibilityLabel)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button { changeArchive(article) } label: {
+                Label(archive.title, systemImage: archive.systemImage)
+            }.tint(.gray).accessibilityLabel(archive.accessibilityLabel)
+            Button(role: .destructive) { deleteTarget = article } label: {
+                Label("Delete", systemImage: "trash")
+            }.accessibilityLabel("Delete article")
+        }
+        .contextMenu { organizationActions(article) }
+    }
+
+    @ViewBuilder private func organizationActions(_ article: Article) -> some View {
+        if !article.isArchived {
+            Button { model.mutate { try $0.moveInQueue(id: article.id, toTop: true) } } label: {
+                Label("Send to Top", systemImage: "arrow.up.to.line")
+            }
+            Button { model.mutate { try $0.moveInQueue(id: article.id, toTop: false) } } label: {
+                Label("Send to Bottom", systemImage: "arrow.down.to.line")
+            }
+        }
+        let favorite = ArticleSwipeAction.favorite(for: article)
+        Button { model.mutate { try $0.toggleFavorite(id: article.id) } } label: {
+            Label(favorite.accessibilityLabel, systemImage: favorite.systemImage)
+        }
+        Button { tagTarget = article } label: { Label("Edit tags", systemImage: "tag") }
+        let archive = ArticleSwipeAction.archive(for: article)
+        Button { changeArchive(article) } label: { Label(archive.accessibilityLabel, systemImage: archive.systemImage) }
+        Divider()
+        ArticleLinkActions(article: article)
+        Button(role: .destructive) { deleteTarget = article } label: { Label("Delete", systemImage: "trash") }
+            .accessibilityLabel("Delete article")
+            .accessibilityIdentifier("articleContextDelete")
+    }
+
+    private func changeArchive(_ article: Article) {
+        if model.mutate({ try $0.setArchived(id: article.id, archived: !article.isArchived) }) {
+            archivedToUndo = article.isArchived ? nil : article.id
+        }
+    }
+
     private var saveFeedbackAnimation: Animation? {
         reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
     }
@@ -202,7 +335,7 @@ struct LibraryView: View {
     private func presentSavedFeedback(_ feedback: SavedArticleFeedback) {
         guard let article = model.articles.first(where: { $0.id == feedback.articleID }) else { return }
         search = ""
-        filter = article.isArchived ? "Archived" : "All"
+        filter = article.isArchived ? .archive : .queue
         withAnimation(saveFeedbackAnimation) { savedFeedback = feedback }
     }
 }

@@ -24,7 +24,7 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["A shared web article"].waitForExistence(timeout: 20))
         app.staticTexts["A shared web article"].tap()
         app.buttons["Reading options"].tap()
-        app.buttons["Mark read"].tap()
+        app.buttons["Favorite"].tap()
         app.buttons["Paper Drive"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "waiting to sync")).firstMatch.waitForExistence(timeout: 10))
         app.terminate()
@@ -32,7 +32,9 @@ final class ReadingUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["A shared web article"].waitForExistence(timeout: 20))
         app.staticTexts["A shared web article"].tap()
-        XCTAssertTrue(app.buttons["Read"].waitForExistence(timeout: 10))
+        app.buttons["Reading options"].tap()
+        XCTAssertTrue(app.buttons["Remove from Favorites"].waitForExistence(timeout: 10))
+        app.buttons["dismissReadingOptions"].tap()
         app.buttons["Paper Drive"].tap()
         app.buttons["Save a link"].tap()
         let input = app.textFields["articleURLInput"]
@@ -545,7 +547,7 @@ final class ReadingUITests: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts["An offline note"].waitForExistence(timeout: 5))
         app.buttons["Reading options"].tap()
-        app.buttons["Mark read"].tap()
+        app.buttons["Favorite"].tap()
         app.buttons["Reading options"].tap()
         app.buttons["Archive"].tap()
         reopen(app)
@@ -553,14 +555,38 @@ final class ReadingUITests: XCTestCase {
         app.staticTexts["An offline test article"].tap()
         XCTAssertTrue(app.staticTexts["An offline note"].waitForExistence(timeout: 5))
         app.buttons["Reading options"].tap()
-        XCTAssertTrue(app.buttons["Mark unread"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove from Favorites"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["View original site"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Move to Inbox"].waitForExistence(timeout: 5))
-        app.buttons["Move to Inbox"].tap()
+        XCTAssertTrue(app.buttons["Back to Queue"].waitForExistence(timeout: 5))
+        app.buttons["Back to Queue"].tap()
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Offline reader with note"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor func testQueueTagsFindArchivedArticles() {
+        let app = launchFreshApp()
+        let article = app.staticTexts["An offline test article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 15))
+        article.tap()
+        app.buttons["Reading options"].tap()
+        app.buttons["Edit tags"].tap()
+        let tags = app.textFields["articleTags"]
+        XCTAssertTrue(tags.waitForExistence(timeout: 5))
+        tags.tap()
+        tags.typeText("reference")
+        app.buttons["Save"].tap()
+        app.buttons["Reading options"].tap()
+        app.buttons["Archive"].tap()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+        XCTAssertFalse(article.exists)
+        app.segmentedControls.buttons["Search"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("reference")
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
     }
 
     @MainActor func testReadingOptionsOffersViewOriginalSite() throws {
@@ -579,10 +605,10 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Notes"].exists)
         XCTAssertTrue(app.buttons["Larger text"].exists)
         XCTAssertTrue(app.buttons["Share"].exists)
-        XCTAssertFalse(app.buttons["Favorite"].exists)
+        XCTAssertTrue(app.buttons["Favorite"].exists)
         XCTAssertFalse(app.buttons["Summarize"].exists)
         XCTAssertFalse(app.buttons["Speed Read"].exists)
-        XCTAssertFalse(app.buttons["Tags"].exists)
+        XCTAssertTrue(app.buttons["Edit tags"].exists)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Reading options with View original site"
         attachment.lifetime = .keepAlways

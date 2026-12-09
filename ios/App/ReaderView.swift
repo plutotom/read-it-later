@@ -13,6 +13,7 @@ struct ReaderView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
     let expandPlayer: () -> Void
+    let onArchived: () -> Void
     @AppStorage("readerSize") private var readerSize = 19.0
     @State private var preparationTask: Task<Void, Never>?
     @State private var preparationID: UUID?
@@ -41,6 +42,7 @@ struct ReaderView: View {
     @State private var readerVisible = false
     @State private var showingMenu = false
     @State private var showingDelete = false
+    @State private var tagTarget: Article?
     @State private var chromeHeight: CGFloat = 76
     private var article: Article? { model.articles.first { $0.id == id } }
     private var originalWebsiteURL: URL? { article.flatMap { ArticleWebURL.parse($0.url) } }
@@ -133,6 +135,21 @@ struct ReaderView: View {
                             Text(article.note).textSelection(.enabled)
                         }
                         if let url = ArticleWebURL.parse(article.url) { Link("Open original website", destination: url) }
+                        if article.isDownloaded {
+                            Divider()
+                            HStack(spacing: 12) {
+                                Button {
+                                    changeArchive(article)
+                                } label: {
+                                    Label(article.isArchived ? "Back to Queue" : "Archive",
+                                          systemImage: article.isArchived ? "tray" : "archivebox")
+                                }.buttonStyle(.borderedProminent).accessibilityIdentifier("articleEndArchive")
+
+                                Button(role: .destructive) { showingDelete = true } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }.buttonStyle(.bordered).accessibilityIdentifier("articleEndDelete")
+                            }
+                        }
                     }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .id(id)
@@ -256,6 +273,9 @@ struct ReaderView: View {
         .alert("Could not update note", isPresented: Binding(get: { noteError != nil && !editingNote }, set: { if !$0 { noteError = nil } })) {
             Button("OK") { noteError = nil }
         } message: { Text(noteError ?? "") }
+        .sheet(item: $tagTarget) { article in
+            ArticleTagsSheet(article: article, model: model)
+        }
         .sheet(isPresented: $showingSnapshots) {
             NavigationStack {
                 List(Array(snapshots.enumerated()), id: \.offset) { _, snapshot in
@@ -392,7 +412,7 @@ struct ReaderView: View {
         return ReaderActionCatalog.Context(
             isWebView: isWebView,
             canSwitchView: originalWebsiteURL != nil,
-            isRead: article?.isRead ?? false,
+            isFavorite: article?.isFavorite ?? false,
             isArchived: article?.isArchived ?? false,
             annotationSyncEnabled: model.annotationSyncEnabled,
             canListen: article?.isDownloaded == true,
@@ -414,10 +434,12 @@ struct ReaderView: View {
             if let article { beginNote(article: article) }
         case .highlights:
             showingHighlights = true
-        case .markRead:
-            model.mutate { try $0.toggleRead(id: id) }
+        case .favorite:
+            model.mutate { try $0.toggleFavorite(id: id) }
+        case .tags:
+            tagTarget = article
         case .archive:
-            model.mutate { try $0.toggleArchived(id: id) }
+            if let article { changeArchive(article) }
         case .delete:
             showingDelete = true
         case .switchView:
@@ -447,6 +469,14 @@ struct ReaderView: View {
     private func dismissOverflowMenu(after kind: ReaderActionCatalog.Kind) {
         guard kind != .more, kind != .largerText, kind != .smallerText else { return }
         withAnimation(menuAnimation) { showingMenu = false }
+    }
+
+    private func changeArchive(_ article: Article) {
+        guard model.mutate({ try $0.setArchived(id: id, archived: !article.isArchived) }) else { return }
+        if !article.isArchived {
+            onArchived()
+            dismiss()
+        }
     }
 
     private func deleteArticle() {

@@ -14,6 +14,8 @@ public struct Article: Codable, FetchableRecord, PersistableRecord, Identifiable
     public var error: String?
     public var downloadSuppressed: Bool = false
     public var isArchived: Bool = false
+    public var queuePosition: Int64?
+    public var tags: [String]?
     public var isDownloaded: Bool { !text.isEmpty }
 }
 
@@ -97,6 +99,12 @@ public enum ArticleURL {
         Self.registerNativeLibraryMigration(&migrator)
         Self.registerNativeAnnotationMigration(&migrator)
         Self.registerReadingPositionMigration(&migrator)
+        migrator.registerMigration("v10-queue-organization") { db in
+            try db.alter(table: "article") { table in
+                table.add(column: "queuePosition", .integer)
+                table.add(column: "tags", .text)
+            }
+        }
         try migrator.migrate(database)
         annotationSyncEnabled = try database.read { try Bool.fetchOne($0, sql: "SELECT annotationsEnabled FROM native_sync_state WHERE singleton = 1") ?? false }
         if syncEnabled { try enableSync() }
@@ -111,13 +119,20 @@ public enum ArticleURL {
         try database.backup(to: destination)
     }
 
-    @discardableResult public func saveURL(_ input: String) throws -> Article {
+    @discardableResult public func saveURL(_ input: String, destination: ArticleSaveDestination = .queueBottom) throws -> Article {
         let url = try ArticleURL.parse(input)
         return try database.write { db in
             if let existing = try Article.fetchOne(db, sql: "SELECT article.* FROM article LEFT JOIN native_mapping ON native_mapping.localID = article.id WHERE url = ? AND COALESCE(native_mapping.deleted, 0) = 0 ORDER BY createdAt, article.id LIMIT 1", arguments: [url.absoluteString]) { return existing }
-            let article = Article(id: UUID().uuidString.lowercased(), url: url.absoluteString, title: url.host ?? "Saved article", text: "", note: "", isRead: false, isFavorite: false, createdAt: Date(), error: nil)
+            var article = Article(id: UUID().uuidString.lowercased(), url: url.absoluteString, title: url.host ?? "Saved article", text: "", note: "", isRead: false, isFavorite: false, createdAt: Date(), error: nil)
+            article.isArchived = destination == .archive
+            if !article.isArchived {
+                article.queuePosition = try nextQueuePosition(atTop: destination == .queueTop, in: db)
+            }
             try article.insert(db)
-            if syncEnabled { try enqueueCreate(article, in: db) }
+            if syncEnabled {
+                try enqueueCreate(article, in: db)
+                if article.isArchived { try enqueuePatch(id: article.id, patch: NativeLibraryPatch(isArchived: true), in: db) }
+            }
             return article
         }
     }

@@ -51,6 +51,7 @@ private struct AccountReader: View {
 
 @MainActor @Observable final class LibraryModel {
     var articles: [Article] = []
+    private(set) var readingProgress: [String: Double] = [:]
     private(set) var noteSearchText: [String: String] = [:]
     var error: String?
     var downloading: Set<String> = []
@@ -87,7 +88,7 @@ private struct AccountReader: View {
                 let testLibrary = try Library(path: testRoot.appendingPathComponent("library.sqlite").path)
                 if try testLibrary.articles().isEmpty {
                     let sample = try testLibrary.saveURL("https://example.com/offline")
-                    try testLibrary.saveContent(id: sample.id, title: "An offline test article", text: "This text is already stored on this device. Read it without a network connection, add a note, and mark it read. This fixture belongs only to the UI test process.\n\nTap this second paragraph to start the silent listening preview from here. The player can prepare this section without waiting for the whole article.\n\nA final paragraph lets us test jumping, scrubbing, and moving between sections while keeping the original text intact.")
+                    try testLibrary.saveContent(id: sample.id, title: "An offline test article", text: "This text is already stored on this device. Read it without a network connection, and add a note. This fixture belongs only to the UI test process.\n\nTap this second paragraph to start the silent listening preview from here. The player can prepare this section without waiting for the whole article.\n\nA final paragraph lets us test jumping, scrubbing, and moving between sections while keeping the original text intact.")
                     if ProcessInfo.processInfo.arguments.contains("--ui-testing-long-article") {
                         let paragraphs = (1...20).map { "Passage \($0). " + String(repeating: "Synthetic reader text keeps the spoken passage far from the current viewport. ", count: 4) }
                         try testLibrary.saveContent(id: sample.id, title: "An offline test article", text: paragraphs.joined(separator: "\n\n"))
@@ -136,12 +137,13 @@ private struct AccountReader: View {
     func deactivate() {
         scheduledSync?.cancel(); scheduledSync = nil
         library?.cancelSync()
-        downloadGeneration = UUID(); downloading.removeAll(); articles = []; noteSearchText = [:]; inboxFeedback = nil; available = false; library = nil
+        downloadGeneration = UUID(); downloading.removeAll(); articles = []; readingProgress = [:]; noteSearchText = [:]; inboxFeedback = nil; available = false; library = nil
     }
 
     func refresh() {
         do {
             articles = try library?.articles() ?? []
+            readingProgress = try library?.readingProgressByArticle() ?? [:]
             noteSearchText = [:]
             if annotationSyncEnabled, let library {
                 for article in articles { noteSearchText[article.id] = try library.notes(articleId: article.id).map(\.content).joined(separator: "\n") }
@@ -154,10 +156,10 @@ private struct AccountReader: View {
         catch { self.error = error.localizedDescription }
     }
 
-    @discardableResult func add(_ input: String) -> Article? {
+    @discardableResult func add(_ input: String, destination: ArticleSaveDestination = .queueBottom) -> Article? {
         do {
             guard let library else { return nil }
-            let article = try library.saveURL(input)
+            let article = try library.saveURL(input, destination: destination)
             refresh(); scheduleSync()
             return article
         } catch { self.error = error.localizedDescription; return nil }
@@ -298,7 +300,11 @@ private struct AccountReader: View {
 
     func saveReadingPosition(_ position: ReadingPosition) throws -> Bool {
         guard let library else { throw ReadingPositionStorageError.libraryUnavailable }
-        return try library.saveReadingPosition(position)
+        guard try library.saveReadingPosition(position) else { return false }
+        if ArticleQueue.showsContinueReading(at: readingProgress[position.articleId]) != ArticleQueue.showsContinueReading(at: position.progress) {
+            readingProgress[position.articleId] = position.progress
+        }
+        return true
     }
 }
 

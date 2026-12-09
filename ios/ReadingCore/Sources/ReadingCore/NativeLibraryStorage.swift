@@ -156,15 +156,6 @@ extension Library {
         try database.read { try NativeLibraryTextSnapshot.fetchAll($0, sql: "SELECT * FROM native_text_snapshot WHERE localID = ? ORDER BY capturedAt, contentHash, source", arguments: [articleID]) }
     }
 
-    public func toggleArchived(id: String) throws {
-        try database.write { db in
-            try db.execute(sql: "UPDATE article SET isArchived = NOT isArchived WHERE id = ?", arguments: [id])
-            if syncEnabled, let article = try Article.fetchOne(db, key: id) {
-                try enqueuePatch(id: id, patch: NativeLibraryPatch(isArchived: article.isArchived), in: db)
-            }
-        }
-    }
-
     func bind(_ session: NativeAuthSession, in db: Database) throws {
         guard session.expiresAt > Date(), !session.user.id.isEmpty,
               let normalized = try? NativeAuthServer.normalized(session.server.absoluteString, allowLocalhost: true),
@@ -475,6 +466,8 @@ extension Library {
             article.error = remote.contentUnavailable == true ? NativeLibraryError.contentUnavailable.errorDescription : nil
             article.isArchived = remote.isArchived
             article.downloadSuppressed = old?.downloadSuppressed ?? false
+            article.queuePosition = old?.queuePosition
+            article.tags = old?.tags
             try overlayPending(on: &article, in: db)
             if article.downloadSuppressed { article.text = "" }
             try article.save(db)

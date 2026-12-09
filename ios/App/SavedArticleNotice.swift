@@ -11,6 +11,7 @@ struct SavedArticleNotice: View {
     let article: Article
     let wasAlreadySaved: Bool
     let isDownloading: Bool
+    var onRead: () -> Void
     var onDismiss: () -> Void
 
     private var status: String {
@@ -26,16 +27,17 @@ struct SavedArticleNotice: View {
                 .font(.title2).foregroundStyle(.green)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(wasAlreadySaved ? "Already in your library" : "Added to your library")
+                Text(wasAlreadySaved ? "Already in your library" : article.isArchived ? "Saved to Archive" : "Saved to Queue")
                     .font(.headline)
                 Text(article.title).font(.subheadline).lineLimit(2)
                 HStack(alignment: .top, spacing: 6) {
                     if isDownloading { ProgressView().controlSize(.mini) }
                     Text(status).font(.footnote).foregroundStyle(.secondary)
                 }
+                Button("Read now", action: onRead).buttonStyle(.borderless)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             Button(action: onDismiss) {
                 Image(systemName: "xmark").foregroundStyle(.secondary)
                     .frame(minWidth: 44, minHeight: 44)
