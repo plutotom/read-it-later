@@ -61,6 +61,8 @@ private struct AccountReader: View {
     var removingDownloads = false
     private let accountNamespace: String
     private var account: NativeAuthSession
+    private var deletionTimer: Task<Void, Never>?
+    private(set) var pendingDeletion: PendingArticleDeletion?
     private var scheduledSync: Task<Void, Never>?
     private var needsSync = false
     private(set) var syncEnabled = false
@@ -135,6 +137,7 @@ private struct AccountReader: View {
     }
 
     func deactivate() {
+        deletionTimer?.cancel(); deletionTimer = nil; pendingDeletion = nil
         scheduledSync?.cancel(); scheduledSync = nil
         library?.cancelSync()
         downloadGeneration = UUID(); downloading.removeAll(); articles = []; readingProgress = [:]; noteSearchText = [:]; inboxFeedback = nil; available = false; library = nil
@@ -142,6 +145,14 @@ private struct AccountReader: View {
 
     func refresh() {
         do {
+            var deletions = try library?.pendingDeletions() ?? []
+            if let deadline = deletions.first?.expiresAt, deadline <= Date(),
+               try library?.finalizeExpiredDeletions() == true {
+                deletions = try library?.pendingDeletions() ?? []
+                scheduleSync()
+            }
+            pendingDeletion = deletions.last
+            scheduleDeletionTimer(expiresAt: deletions.first?.expiresAt)
             articles = try library?.articles() ?? []
             readingProgress = try library?.readingProgressByArticle() ?? [:]
             noteSearchText = [:]
@@ -223,6 +234,33 @@ private struct AccountReader: View {
         guard let library else { return false }
         do { try operation(library); refresh(); scheduleSync(); return true }
         catch { self.error = error.localizedDescription; return false }
+    }
+
+    func stageDeletion(id: String) -> Bool {
+        do {
+            guard try library?.stageDeletion(id: id) == true else { return false }
+            refresh()
+            return true
+        } catch { self.error = error.localizedDescription; return false }
+    }
+
+    func undoDeletion(id: String) {
+        do {
+            _ = try library?.undoDeletion(id: id)
+            refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func scheduleDeletionTimer(expiresAt: Date?) {
+        deletionTimer?.cancel()
+        deletionTimer = nil
+        guard let expiresAt else { return }
+        deletionTimer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, expiresAt.timeIntervalSinceNow))) }
+            catch { return }
+            self?.deletionTimer = nil
+            self?.refresh()
+        }
     }
 
     func updateAccount(_ value: NativeAuthSession) {

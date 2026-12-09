@@ -468,6 +468,38 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(expand.waitForNonExistence(timeout: 5))
     }
 
+    @MainActor func testDeleteUndoInLibraryAndReaderKeepsLibraryInPlace() {
+        let app = launchFreshApp()
+        let article = app.staticTexts["An offline test article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 15))
+        let picker = app.segmentedControls.firstMatch
+        let pickerY = picker.frame.minY
+        let undo = app.buttons["Undo"]
+        let confirmDelete = app.buttons.matching(identifier: "confirmArticleDelete").firstMatch
+
+        article.press(forDuration: 1)
+        app.buttons["articleContextDelete"].tap()
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Deleted"].exists)
+        XCTAssertFalse(article.exists)
+        XCTAssertEqual(picker.frame.minY, pickerY, accuracy: 2)
+        undo.tap()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+
+        article.tap()
+        app.buttons["articleEndDelete"].tap()
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Deleted"].exists)
+        XCTAssertFalse(article.exists)
+        XCTAssertEqual(picker.frame.minY, pickerY, accuracy: 2)
+        undo.tap()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+    }
+
     @MainActor func testArticleContextMenuDeleteCanBeCancelled() throws {
         let app = launchFreshApp()
         let article = app.staticTexts["An offline test article"]

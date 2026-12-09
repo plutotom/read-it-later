@@ -14,6 +14,7 @@ struct ReaderView: View {
     let id: String
     let expandPlayer: () -> Void
     let onArchived: () -> Void
+    let onDeleted: () -> Void
     @AppStorage("readerSize") private var readerSize = 19.0
     @State private var preparationTask: Task<Void, Never>?
     @State private var preparationID: UUID?
@@ -268,6 +269,7 @@ struct ReaderView: View {
         } message: { Text(audioError ?? "") }
         .confirmationDialog(model.syncEnabled ? "Delete this article from your account?" : "Delete article and its note from this iPhone?", isPresented: $showingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deleteArticle() }
+                .accessibilityIdentifier("confirmArticleDelete")
             Button("Cancel", role: .cancel) { showingDelete = false }
         }
         .alert("Could not update note", isPresented: Binding(get: { noteError != nil && !editingNote }, set: { if !$0 { noteError = nil } })) {
@@ -481,7 +483,8 @@ struct ReaderView: View {
 
     private func deleteArticle() {
         let playing = player.document?.articleID == id
-        if model.mutate({ try $0.delete(id: id) }) {
+        if model.stageDeletion(id: id) {
+            onDeleted()
             if playing { player.close() }
             dismiss()
         }

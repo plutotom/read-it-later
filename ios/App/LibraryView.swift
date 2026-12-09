@@ -118,11 +118,28 @@ struct LibraryView: View {
             .overlay(alignment: .bottom) {
                 ZStack {
                     if let archivedID = archivedToUndo {
-                        archiveNotice(for: archivedID)
-                            .transition(.opacity)
+                        undoBanner("Archived", systemImage: "archivebox") {
+                            if model.mutate({ try $0.setArchived(id: archivedID, archived: false, keepQueuePosition: true) }) {
+                                archivedToUndo = nil
+                            }
+                        }
+                        .task(id: archivedID) {
+                            AccessibilityNotification.Announcement("Archived. Undo is available.").post()
+                            do { try await Task.sleep(for: .seconds(7)) } catch { return }
+                            archivedToUndo = nil
+                        }
+                        .transition(.opacity)
+                    } else if let deletion = model.pendingDeletion {
+                        undoBanner("Deleted", systemImage: "trash") {
+                            model.undoDeletion(id: deletion.articleID)
+                        }
+                        .task(id: deletion.articleID) {
+                            AccessibilityNotification.Announcement("Deleted. Undo is available.").post()
+                        }
+                        .transition(.opacity)
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: archivedToUndo != nil)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: archivedToUndo != nil || model.pendingDeletion != nil)
             }
             .safeAreaInset(edge: .bottom) {
                 if player.document != nil { MiniListeningPlayer(player: player) { showingPlayer = true } }
@@ -208,23 +225,23 @@ struct LibraryView: View {
         } message: { Text(model.error ?? "") }
         .confirmationDialog(model.syncEnabled ? "Delete this article from your account?" : "Delete article and its note from this iPhone?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                if let article = deleteTarget, model.mutate({ try $0.delete(id: article.id) }), player.document?.articleID == article.id { player.close() }
+                if let article = deleteTarget, model.stageDeletion(id: article.id) {
+                    archivedToUndo = nil
+                    if player.document?.articleID == article.id { player.close() }
+                }
                 deleteTarget = nil
             }
+            .accessibilityIdentifier("confirmArticleDelete")
             Button("Cancel", role: .cancel) { deleteTarget = nil }
         }
     }
 
-    private func archiveNotice(for archivedID: String) -> some View {
+    private func undoBanner(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
-            Label("Archived", systemImage: "archivebox")
+            Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.medium))
             Spacer(minLength: 8)
-            Button {
-                if model.mutate({ try $0.setArchived(id: archivedID, archived: false, keepQueuePosition: true) }) {
-                    archivedToUndo = nil
-                }
-            } label: {
+            Button(action: action) {
                 Text("Undo")
                     .font(.subheadline.weight(.semibold))
                     .frame(minWidth: 44, minHeight: 44)
@@ -243,18 +260,13 @@ struct LibraryView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
-        .task(id: archivedID) {
-            AccessibilityNotification.Announcement("Archived. Undo is available.").post()
-            do { try await Task.sleep(for: .seconds(7)) } catch { return }
-            archivedToUndo = nil
-        }
     }
 
     private func readerView(for id: String) -> some View {
         ReaderView(model: model, id: id, expandPlayer: { showingPlayer = true }, onArchived: {
             filter = .queue
             archivedToUndo = id
-        })
+        }, onDeleted: { archivedToUndo = nil })
     }
 
     private func articleRow(_ article: Article) -> some View {

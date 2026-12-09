@@ -52,6 +52,43 @@ import GRDB
         try library.database.read { try library.pending(in: $0, id: id).map(\.mutation) }
     }
 
+    func testStagedDeletionSurvivesRestartAndOnlySyncsAfterUndoWindow() async throws {
+        let directory = try root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("library.sqlite").path
+        let library = try Library(path: path, syncEnabled: true)
+        let article = try library.saveURL("https://example.com/undo-delete")
+        try library.saveContent(id: article.id, title: "Deletion fixture", text: "Keep this text")
+        try library.saveNote(id: article.id, text: "Keep this note")
+        try await library.sync(session: session(), client: FixtureLibraryAPI())
+        let original = try XCTUnwrap(library.articles().first)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        XCTAssertTrue(try library.stageDeletion(id: article.id, now: now))
+        XCTAssertTrue(try library.articles().isEmpty)
+        XCTAssertTrue(try pendingMutations(library).isEmpty)
+
+        let reopened = try Library(path: path, syncEnabled: true)
+        XCTAssertEqual(try reopened.pendingDeletions().map(\.articleID), [article.id])
+        XCTAssertTrue(try reopened.articles().isEmpty)
+        XCTAssertFalse(try reopened.finalizeExpiredDeletions(now: now.addingTimeInterval(6)))
+        XCTAssertTrue(try reopened.undoDeletion(id: article.id, now: now.addingTimeInterval(6)))
+        let restored = try XCTUnwrap(reopened.articles().first)
+        XCTAssertEqual(restored.id, original.id)
+        XCTAssertEqual(restored.note, "Keep this note")
+        XCTAssertEqual(restored.text, original.text)
+        XCTAssertEqual(restored.queuePosition, original.queuePosition)
+        XCTAssertTrue(try pendingMutations(reopened).isEmpty)
+
+        XCTAssertTrue(try reopened.stageDeletion(id: article.id, now: now))
+        let deadline = now.addingTimeInterval(7)
+        XCTAssertFalse(try reopened.undoDeletion(id: article.id, now: deadline))
+        XCTAssertTrue(try reopened.finalizeExpiredDeletions(now: deadline))
+        XCTAssertFalse(try reopened.finalizeExpiredDeletions(now: deadline))
+        XCTAssertTrue(try reopened.articles().isEmpty)
+        XCTAssertTrue(try reopened.pendingDeletions().isEmpty)
+        XCTAssertEqual(try pendingMutations(reopened).map(\.kind), ["delete"])
+    }
+
     func testOptInAndLegacyBootstrapOnlyOnceAcrossRestart() async throws {
         let directory = try root(); defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("library.sqlite").path
