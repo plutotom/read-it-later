@@ -14,7 +14,15 @@ public struct Article: Codable, FetchableRecord, PersistableRecord, Identifiable
     public var error: String?
     public var downloadSuppressed: Bool = false
     public var isArchived: Bool = false
+    public var queuePosition: Int64?
+    public var tags: [String]?
     public var isDownloaded: Bool { !text.isEmpty }
+}
+
+public struct PendingArticleDeletion: Equatable, FetchableRecord, Decodable, Sendable {
+    public let articleID: String
+    public let articleTitle: String
+    public let expiresAt: Date
 }
 
 public enum LibraryError: LocalizedError {
@@ -97,13 +105,42 @@ public enum ArticleURL {
         Self.registerNativeLibraryMigration(&migrator)
         Self.registerNativeAnnotationMigration(&migrator)
         Self.registerReadingPositionMigration(&migrator)
+        migrator.registerMigration("v10-queue-organization") { db in
+            try db.alter(table: "article") { table in
+                table.add(column: "queuePosition", .integer)
+                table.add(column: "tags", .text)
+            }
+        }
+        migrator.registerMigration("v11-pending-article-deletions") { db in
+            try db.create(table: "pending_article_deletion") { table in
+                table.column("articleID", .text).primaryKey().references("article", onDelete: .cascade)
+                table.column("expiresAt", .datetime).notNull()
+            }
+        }
+        migrator.registerMigration("v12-staged-delete-server-identity") { db in
+            try db.alter(table: "pending_article_deletion") { table in
+                table.add(column: "requiresOriginalID", .boolean).notNull().defaults(to: false)
+            }
+            try db.alter(table: "native_pending") { table in
+                table.add(column: "requiredServerID", .text)
+            }
+            // Old staged rows did not record when an alias was discovered. Preserve
+            // a different server ID when we cannot verify it was known at the tap.
+            try db.execute(sql: """
+                UPDATE pending_article_deletion SET requiresOriginalID = 1
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM native_mapping
+                    WHERE localID = pending_article_deletion.articleID AND serverID = clientID COLLATE NOCASE
+                )
+                """)
+        }
         try migrator.migrate(database)
         annotationSyncEnabled = try database.read { try Bool.fetchOne($0, sql: "SELECT annotationsEnabled FROM native_sync_state WHERE singleton = 1") ?? false }
         if syncEnabled { try enableSync() }
     }
 
     public func articles() throws -> [Article] {
-        try database.read { try Article.fetchAll($0, sql: "SELECT article.* FROM article LEFT JOIN native_mapping ON native_mapping.localID = article.id WHERE COALESCE(native_mapping.deleted, 0) = 0 ORDER BY createdAt DESC, article.id") }
+        try database.read { try Article.fetchAll($0, sql: "SELECT article.* FROM article LEFT JOIN native_mapping ON native_mapping.localID = article.id LEFT JOIN pending_article_deletion ON pending_article_deletion.articleID = article.id WHERE COALESCE(native_mapping.deleted, 0) = 0 AND pending_article_deletion.articleID IS NULL ORDER BY createdAt DESC, article.id") }
     }
 
     public func backup(to path: String) throws {
@@ -111,13 +148,24 @@ public enum ArticleURL {
         try database.backup(to: destination)
     }
 
-    @discardableResult public func saveURL(_ input: String) throws -> Article {
+    @discardableResult public func saveURL(_ input: String, destination: ArticleSaveDestination = .queueBottom) throws -> Article {
         let url = try ArticleURL.parse(input)
         return try database.write { db in
-            if let existing = try Article.fetchOne(db, sql: "SELECT article.* FROM article LEFT JOIN native_mapping ON native_mapping.localID = article.id WHERE url = ? AND COALESCE(native_mapping.deleted, 0) = 0 ORDER BY createdAt, article.id LIMIT 1", arguments: [url.absoluteString]) { return existing }
-            let article = Article(id: UUID().uuidString.lowercased(), url: url.absoluteString, title: url.host ?? "Saved article", text: "", note: "", isRead: false, isFavorite: false, createdAt: Date(), error: nil)
+            if let existing = try Article.fetchOne(db, sql: "SELECT article.* FROM article LEFT JOIN native_mapping ON native_mapping.localID = article.id WHERE url = ? AND COALESCE(native_mapping.deleted, 0) = 0 ORDER BY createdAt, article.id LIMIT 1", arguments: [url.absoluteString]) {
+                // Explicitly saving this link again cancels a staged deletion of the same article.
+                try db.execute(sql: "DELETE FROM pending_article_deletion WHERE articleID = ?", arguments: [existing.id])
+                return existing
+            }
+            var article = Article(id: UUID().uuidString.lowercased(), url: url.absoluteString, title: url.host ?? "Saved article", text: "", note: "", isRead: false, isFavorite: false, createdAt: Date(), error: nil)
+            article.isArchived = destination == .archive
+            if !article.isArchived {
+                article.queuePosition = try nextQueuePosition(atTop: destination == .queueTop, in: db)
+            }
             try article.insert(db)
-            if syncEnabled { try enqueueCreate(article, in: db) }
+            if syncEnabled {
+                try enqueueCreate(article, in: db)
+                if article.isArchived { try enqueuePatch(id: article.id, patch: NativeLibraryPatch(isArchived: true), in: db) }
+            }
             return article
         }
     }
@@ -203,17 +251,61 @@ public enum ArticleURL {
             }
         }
     }
-    public func delete(id: String) throws {
+    public func stageDeletion(id: String, now: Date = .now) throws -> Bool {
         try database.write { db in
-            if let article = try Article.fetchOne(db, key: id) {
-                try retainText(article, in: db)
-                try retainArticleAnnotations(id: id, in: db)
-                if syncEnabled {
-                    try enqueueDelete(id: id, in: db)
-                    return // Hide synced deletions; recovery exports retain their notes and highlights.
-                }
+            guard try Article.fetchOne(db, key: id) != nil, try !isDeleted(id: id, in: db) else { return false }
+            let serverID = try String.fetchOne(db, sql: "SELECT serverID FROM native_mapping WHERE localID = ?", arguments: [id])
+            try db.execute(sql: """
+                INSERT OR IGNORE INTO pending_article_deletion (articleID, expiresAt, requiresOriginalID)
+                VALUES (?, ?, ?)
+                """, arguments: [id, now.addingTimeInterval(7), serverID == nil])
+            return db.changesCount > 0
+        }
+    }
+
+    public func undoDeletion(id: String, now: Date = .now) throws -> Bool {
+        try database.write { db in
+            let alreadyDeleted = try isDeleted(id: id, in: db)
+            try db.execute(sql: "DELETE FROM pending_article_deletion WHERE articleID = ? AND expiresAt > ?", arguments: [id, now])
+            return db.changesCount > 0 && !alreadyDeleted
+        }
+    }
+
+    public func pendingDeletions() throws -> [PendingArticleDeletion] {
+        try database.read { db in
+            try PendingArticleDeletion.fetchAll(db, sql: """
+                SELECT pending.articleID, article.title AS articleTitle, pending.expiresAt
+                FROM pending_article_deletion pending JOIN article ON article.id = pending.articleID
+                ORDER BY pending.expiresAt, pending.rowid
+                """)
+        }
+    }
+
+    @discardableResult public func finalizeExpiredDeletions(now: Date = .now) throws -> Bool {
+        try database.write { db in
+            let expired = try Row.fetchAll(db, sql: """
+                SELECT articleID, requiresOriginalID FROM pending_article_deletion WHERE expiresAt <= ?
+                """, arguments: [now])
+            for deletion in expired {
+                try delete(id: deletion["articleID"], requiresOriginalID: deletion["requiresOriginalID"], in: db)
             }
-            try db.execute(sql: "DELETE FROM article WHERE id = ?", arguments: [id])
+            return !expired.isEmpty
+        }
+    }
+
+    public func delete(id: String) throws {
+        try database.write { db in try delete(id: id, in: db) }
+    }
+
+    private func delete(id: String, requiresOriginalID: Bool = false, in db: Database) throws {
+        try db.execute(sql: "DELETE FROM pending_article_deletion WHERE articleID = ?", arguments: [id])
+        guard try !isDeleted(id: id, in: db), let article = try Article.fetchOne(db, key: id) else { return }
+        try retainText(article, in: db)
+        try retainArticleAnnotations(id: id, in: db)
+        if syncEnabled {
+            try enqueueDelete(id: id, requiresOriginalID: requiresOriginalID, in: db)
+        } else {
+            try Article.deleteOne(db, key: id)
         }
     }
     public func exportJSON() throws -> Data {

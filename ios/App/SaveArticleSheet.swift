@@ -7,6 +7,7 @@ struct SaveArticleSheet: View {
     var onSaved: (Article, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
+    @State private var destination = ArticleSaveDestination.queueBottom
     @State private var error: String?
 
     var body: some View {
@@ -37,10 +38,10 @@ struct SaveArticleSheet: View {
                 } footer: {
                     Text("Tap Paste to save your copied link immediately, or type a link and tap Save.")
                 }
-                Section {
-                    Label("Save now, read offline later", systemImage: "arrow.down.circle")
-                    Text("Text downloads in the background for offline reading. Images and PDFs are not downloaded. Audio is prepared when you listen.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                Picker("Save to", selection: $destination) {
+                    ForEach(ArticleSaveDestination.allCases, id: \.self) { place in
+                        Text(place.rawValue).tag(place)
+                    }
                 }
             }
             .navigationTitle("Save a link")
@@ -68,7 +69,7 @@ struct SaveArticleSheet: View {
         input = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
         let existingIDs = Set(model.articles.map(\.id))
-        if let article = model.add(input) {
+        if let article = model.add(input, destination: destination) {
             onSaved(article, existingIDs.contains(article.id))
             dismiss()
         } else {

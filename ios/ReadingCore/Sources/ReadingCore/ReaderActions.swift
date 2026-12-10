@@ -1,11 +1,10 @@
 import Foundation
 
 /// Reader chrome: a bottom capsule of frequent actions plus a grouped overflow menu.
-/// Only existing article actions are listed. Tags, folders, summarize, and speed-read stay out.
 public struct ReaderActionCatalog: Equatable, Sendable {
     public enum Kind: String, Sendable {
         case listen, notes, share, more
-        case switchView, markRead, archive, delete
+        case switchView, favorite, tags, archive, delete
         case highlights, largerText, smallerText
         case viewOriginalSite, savedVersions
     }
@@ -24,7 +23,7 @@ public struct ReaderActionCatalog: Equatable, Sendable {
     public struct Context: Equatable, Sendable {
         public var isWebView: Bool
         public var canSwitchView: Bool
-        public var isRead: Bool
+        public var isFavorite: Bool
         public var isArchived: Bool
         public var annotationSyncEnabled: Bool
         public var canListen: Bool
@@ -39,7 +38,7 @@ public struct ReaderActionCatalog: Equatable, Sendable {
         public init(
             isWebView: Bool,
             canSwitchView: Bool,
-            isRead: Bool,
+            isFavorite: Bool,
             isArchived: Bool,
             annotationSyncEnabled: Bool,
             canListen: Bool,
@@ -53,7 +52,7 @@ public struct ReaderActionCatalog: Equatable, Sendable {
         ) {
             self.isWebView = isWebView
             self.canSwitchView = canSwitchView
-            self.isRead = isRead
+            self.isFavorite = isFavorite
             self.isArchived = isArchived
             self.annotationSyncEnabled = annotationSyncEnabled
             self.canListen = canListen
@@ -94,19 +93,28 @@ public struct ReaderActionCatalog: Equatable, Sendable {
     private static func organize(_ context: Context) -> [Item] {
         [
             Item(
-                kind: .markRead,
-                title: context.isRead ? "Mark unread" : "Mark read",
-                systemImage: context.isRead ? "circle" : "checkmark.circle",
-                accessibilityLabel: context.isRead ? "Mark unread" : "Mark read",
-                accessibilityIdentifier: "readerMenuMarkRead",
+                kind: .favorite,
+                title: context.isFavorite ? "Remove from Favorites" : "Favorite",
+                systemImage: context.isFavorite ? "star.slash" : "star",
+                accessibilityLabel: context.isFavorite ? "Remove from Favorites" : "Favorite",
+                accessibilityIdentifier: "readerMenuFavorite",
+                isDestructive: false,
+                disabled: false
+            ),
+            Item(
+                kind: .tags,
+                title: "Edit tags",
+                systemImage: "tag",
+                accessibilityLabel: "Edit tags",
+                accessibilityIdentifier: "readerMenuTags",
                 isDestructive: false,
                 disabled: false
             ),
             Item(
                 kind: .archive,
-                title: context.isArchived ? "Move to Inbox" : "Archive",
+                title: context.isArchived ? "Back to Queue" : "Archive",
                 systemImage: context.isArchived ? "tray" : "archivebox",
-                accessibilityLabel: context.isArchived ? "Move to Inbox" : "Archive",
+                accessibilityLabel: context.isArchived ? "Back to Queue" : "Archive",
                 accessibilityIdentifier: "readerMenuArchive",
                 isDestructive: false,
                 disabled: false

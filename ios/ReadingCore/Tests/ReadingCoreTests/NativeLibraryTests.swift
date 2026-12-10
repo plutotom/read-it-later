@@ -52,6 +52,306 @@ import GRDB
         try library.database.read { try library.pending(in: $0, id: id).map(\.mutation) }
     }
 
+    func testStagedDeletionSurvivesRestartAndOnlySyncsAfterUndoWindow() async throws {
+        let directory = try root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("library.sqlite").path
+        let library = try Library(path: path, syncEnabled: true)
+        let article = try library.saveURL("https://example.com/undo-delete")
+        try library.saveContent(id: article.id, title: "Deletion fixture", text: "Keep this text")
+        try library.saveNote(id: article.id, text: "Keep this note")
+        try await library.sync(session: session(), client: FixtureLibraryAPI())
+        let original = try XCTUnwrap(library.articles().first)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        XCTAssertTrue(try library.stageDeletion(id: article.id, now: now))
+        XCTAssertTrue(try library.articles().isEmpty)
+        XCTAssertTrue(try pendingMutations(library).isEmpty)
+
+        let reopened = try Library(path: path, syncEnabled: true)
+        XCTAssertEqual(try reopened.pendingDeletions().map(\.articleID), [article.id])
+        XCTAssertTrue(try reopened.articles().isEmpty)
+        XCTAssertFalse(try reopened.finalizeExpiredDeletions(now: now.addingTimeInterval(6)))
+        XCTAssertTrue(try reopened.undoDeletion(id: article.id, now: now.addingTimeInterval(6)))
+        let restored = try XCTUnwrap(reopened.articles().first)
+        XCTAssertEqual(restored.id, original.id)
+        XCTAssertEqual(restored.note, "Keep this note")
+        XCTAssertEqual(restored.text, original.text)
+        XCTAssertEqual(restored.queuePosition, original.queuePosition)
+        XCTAssertTrue(try pendingMutations(reopened).isEmpty)
+
+        XCTAssertTrue(try reopened.stageDeletion(id: article.id, now: now))
+        let deadline = now.addingTimeInterval(7)
+        XCTAssertFalse(try reopened.undoDeletion(id: article.id, now: deadline))
+        XCTAssertTrue(try reopened.finalizeExpiredDeletions(now: deadline))
+        XCTAssertFalse(try reopened.finalizeExpiredDeletions(now: deadline))
+        XCTAssertTrue(try reopened.articles().isEmpty)
+        XCTAssertTrue(try reopened.pendingDeletions().isEmpty)
+        XCTAssertEqual(try pendingMutations(reopened).map(\.kind), ["delete"])
+    }
+
+    func testFinalizingAnUnsentSaveCannotDeleteAnExistingArticleWithTheSameURL() async throws {
+        let library = try Library(syncEnabled: true)
+        let local = try library.saveURL("https://example.com/duplicate")
+        let existingServerID = UUID().uuidString.lowercased()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+        let other = try library.saveURL("https://example.com/other")
+        let api = FixtureLibraryAPI()
+        api.onPush = { mutations in
+            NativeLibraryAcknowledgment(protocolVersion: 1, results: mutations.map { mutation in
+                NativeLibraryMutationResult(
+                    mutationId: mutation.mutationId,
+                    status: mutation.kind == "delete" ? "deleted" : "applied",
+                    articleId: mutation.url == local.url ? existingServerID : mutation.articleId
+                )
+            })
+        }
+
+        try await library.sync(session: session(), client: api)
+        XCTAssertEqual(api.pushes.flatMap { $0 }.map(\.articleId), [other.id])
+        XCTAssertEqual(try pendingMutations(library, id: local.id).map(\.kind), ["create"])
+        XCTAssertNil(try library.articleServerID(local.id))
+
+        XCTAssertTrue(try library.finalizeExpiredDeletions(now: now.addingTimeInterval(7)))
+        try await library.sync(session: session(), client: api)
+        let deletes = api.pushes.flatMap { $0 }.filter { $0.kind == "delete" }
+        XCTAssertEqual(deletes.map(\.articleId), [local.id])
+        XCTAssertFalse(deletes.contains { $0.articleId == existingServerID })
+    }
+
+    func testOverlappingDeletionsKeepTheirOwnUndoDeadlines() throws {
+        let library = try Library()
+        let first = try library.saveURL("https://example.com/earlier-deletion")
+        let second = try library.saveURL("https://example.com/later-deletion")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: first.id, now: now))
+        XCTAssertTrue(try library.stageDeletion(id: second.id, now: now.addingTimeInterval(3)))
+        XCTAssertEqual(try library.pendingDeletions().map(\.articleID), [first.id, second.id])
+
+        let firstDeadline = now.addingTimeInterval(7)
+        XCTAssertTrue(try library.finalizeExpiredDeletions(now: firstDeadline))
+        XCTAssertEqual(try library.pendingDeletions().map(\.articleID), [second.id])
+        XCTAssertTrue(try library.undoDeletion(id: second.id, now: firstDeadline))
+        XCTAssertEqual(try library.articles().map(\.id), [second.id])
+    }
+
+    func testUndoReleasesTheOriginalUnsentSaveAndEdit() async throws {
+        let library = try Library(syncEnabled: true)
+        let local = try library.saveURL("https://example.com/undo-pending-create")
+        try library.toggleFavorite(id: local.id)
+        let original = try pendingMutations(library)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+        let api = FixtureLibraryAPI()
+
+        try await library.sync(session: session(), client: api)
+        XCTAssertTrue(api.pushes.isEmpty)
+        XCTAssertEqual(try pendingMutations(library), original)
+
+        XCTAssertTrue(try library.undoDeletion(id: local.id, now: now.addingTimeInterval(1)))
+        try await library.sync(session: session(), client: api)
+        XCTAssertEqual(api.pushes.flatMap { $0 }, original)
+        XCTAssertEqual(try library.articles().first?.isFavorite, true)
+    }
+
+    func testStagingDoesNotBlockAnExactFrozenCreateRetry() async throws {
+        let library = try Library(syncEnabled: true)
+        let local = try library.saveURL("https://example.com/frozen-create")
+        let api = FixtureLibraryAPI()
+        api.onPush = { _ in throw NativeLibraryError.unavailable }
+        do {
+            try await library.sync(session: session(), client: api)
+            XCTFail("Expected an unavailable receipt")
+        } catch {
+            XCTAssertEqual(error as? NativeLibraryError, .unavailable)
+        }
+        let sent = try XCTUnwrap(api.pushes.first)
+        try library.saveContent(id: local.id, title: "Downloaded", text: "New local text")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+        let serverID = UUID().uuidString.lowercased()
+        api.onPush = { FixtureLibraryAPI.ack($0, serverID: serverID) }
+
+        try await library.sync(session: session(), client: api)
+        XCTAssertEqual(api.pushes, [sent, sent])
+        XCTAssertEqual(try library.articleServerID(local.id), serverID)
+        XCTAssertEqual(try pendingMutations(library).map(\.text), ["New local text"])
+        XCTAssertEqual(try library.pendingDeletions().map(\.articleID), [local.id])
+    }
+
+    func testExpiredDeletionPreservesCanonicalArticleWhenFrozenCreateResolvesToAliasAfterRestart() async throws {
+        let directory = try root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("library.sqlite").path
+        let library = try Library(path: path, syncEnabled: true)
+        let local = try library.saveURL("https://example.com/alias-after-expiry")
+        let frozen = try library.prepareBatch().map(\.mutation)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+
+        let finalizing = try Library(path: path, syncEnabled: true)
+        XCTAssertTrue(try finalizing.finalizeExpiredDeletions(now: now.addingTimeInterval(7)))
+        let reopened = try Library(path: path, syncEnabled: true)
+        let existing = remote(url: local.url, title: "Existing account article", favorite: true)
+        let api = FixtureLibraryAPI()
+        api.onPush = { FixtureLibraryAPI.ack($0, serverID: existing.id) }
+        api.onPull = { [self] _ in page([existing]) }
+
+        try await reopened.sync(session: session(), client: api)
+        XCTAssertEqual(api.pushes, [frozen])
+        XCTAssertTrue(try pendingMutations(reopened).isEmpty)
+        XCTAssertNil(try reopened.articleServerID(local.id))
+        let articles = try reopened.articles()
+        XCTAssertEqual(articles.count, 1)
+        let visible = try XCTUnwrap(articles.first)
+        XCTAssertNotEqual(visible.id, local.id)
+        XCTAssertEqual(visible.title, existing.title)
+        XCTAssertEqual(visible.text, existing.text)
+        XCTAssertTrue(visible.isFavorite)
+        XCTAssertEqual(try reopened.articleServerID(visible.id), existing.id)
+    }
+
+    func testAliasDiscardDuringFinalDrainRepullsPreviouslyDeliveredCanonicalArticle() async throws {
+        let library = try Library(syncEnabled: true)
+        let local = try library.saveURL("https://example.com/alias-delivered-during-undo")
+        let frozen = try library.prepareBatch().map(\.mutation)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+        let existing = remote(url: local.url, title: "Canonical copy")
+        let api = FixtureLibraryAPI()
+        api.onPush = { FixtureLibraryAPI.ack($0, serverID: existing.id) }
+        api.onPull = { [self] _ in page([existing]) }
+        try await library.sync(session: session(), client: api)
+        XCTAssertEqual(api.pushes, [frozen])
+        XCTAssertTrue(try library.articles().isEmpty)
+        XCTAssertEqual(try library.articleServerID(local.id), existing.id)
+        XCTAssertEqual(try library.canonicalTextSnapshot(articleID: local.id)?.text, existing.text)
+
+        api.onPull = { [self] cursor in
+            guard let cursor else { return page([existing]) }
+            XCTAssertTrue(try library.finalizeExpiredDeletions(now: now.addingTimeInterval(7)))
+            return NativeLibraryPage(protocolVersion: 1, changes: [], cursor: cursor, hasMore: false)
+        }
+        try await library.sync(session: session(), client: api)
+        XCTAssertEqual(api.pushes, [frozen])
+        XCTAssertEqual(api.cursors, [nil, "page-1", nil])
+        XCTAssertEqual(try library.articles().map(\.title), [existing.title])
+        XCTAssertNotEqual(try library.articles().first?.id, local.id)
+    }
+
+    func testExpiredDeletionStillDeletesTheArticleCreatedByTheFrozenSave() async throws {
+        let library = try Library(syncEnabled: true)
+        let local = try library.saveURL("https://example.com/created-by-frozen-save")
+        let frozen = try library.prepareBatch().map(\.mutation)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+        XCTAssertTrue(try library.finalizeExpiredDeletions(now: now.addingTimeInterval(7)))
+        let api = FixtureLibraryAPI()
+
+        try await library.sync(session: session(), client: api)
+        XCTAssertEqual(api.pushes.first, frozen)
+        let deletes = api.pushes.flatMap { $0 }.filter { $0.kind == "delete" }
+        XCTAssertEqual(deletes.map(\.articleId), [local.id])
+        XCTAssertTrue(try pendingMutations(library).isEmpty)
+        XCTAssertTrue(try library.articles().isEmpty)
+    }
+
+    func testStagedDeletionOfAnAlreadyMappedAliasStillDeletesTheAccountArticle() async throws {
+        let library = try Library(syncEnabled: true)
+        let local = try library.saveURL("https://example.com/mapped-alias")
+        let serverID = UUID().uuidString.lowercased()
+        let api = FixtureLibraryAPI()
+        api.onPush = { FixtureLibraryAPI.ack($0, serverID: serverID) }
+        try await library.sync(session: session(), client: api)
+        XCTAssertEqual(try library.articleServerID(local.id), serverID)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+        XCTAssertTrue(try library.finalizeExpiredDeletions(now: now.addingTimeInterval(7)))
+
+        try await library.sync(session: session(), client: api)
+        let deletes = api.pushes.flatMap { $0 }.filter { $0.kind == "delete" }
+        XCTAssertEqual(deletes.map(\.articleId), [serverID])
+        XCTAssertTrue(try pendingMutations(library).isEmpty)
+        XCTAssertTrue(try library.articles().isEmpty)
+    }
+
+    func testUpgradingAmbiguousStagedDeletionPreservesTheMappedRemoteArticle() async throws {
+        let directory = try root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("library.sqlite").path
+        let library = try Library(path: path, syncEnabled: true)
+        let local = try library.saveURL("https://example.com/alias-before-upgrade")
+        let existing = remote(url: local.url, title: "Keep this pre-upgrade article")
+        let api = FixtureLibraryAPI()
+        api.onPush = { FixtureLibraryAPI.ack($0, serverID: existing.id) }
+        try await library.sync(session: session(), client: api)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+        try await library.database.write { db in
+            try db.execute(sql: """
+                ALTER TABLE pending_article_deletion DROP COLUMN requiresOriginalID;
+                ALTER TABLE native_pending DROP COLUMN requiredServerID;
+                DELETE FROM grdb_migrations WHERE identifier = 'v12-staged-delete-server-identity';
+                """)
+        }
+
+        let upgraded = try Library(path: path, syncEnabled: true)
+        XCTAssertTrue(try upgraded.finalizeExpiredDeletions(now: now.addingTimeInterval(7)))
+        api.onPull = { [self] _ in page([existing]) }
+        try await upgraded.sync(session: session(), client: api)
+        XCTAssertEqual(api.pushes.flatMap { $0 }.map(\.kind), ["create"])
+        XCTAssertEqual(try upgraded.articles().map(\.title), [existing.title])
+    }
+
+    func testBatchSizeLimitLeavesAnExcludedCreateUnfrozen() throws {
+        let library = try Library(syncEnabled: true)
+        let text = String(repeating: "界", count: 190_000)
+        let first = try library.saveURL("https://example.com/first-large-batch")
+        try library.saveContent(id: first.id, title: "First", text: text)
+        let second = try library.saveURL("https://example.com/second-large-batch")
+        try library.saveContent(id: second.id, title: "Second", text: text)
+
+        let batch = try library.prepareBatch()
+        XCTAssertEqual(batch.map(\.localID), [first.id])
+        XCTAssertTrue(try library.stageDeletion(id: second.id))
+        try library.acknowledge(FixtureLibraryAPI.ack(batch.map(\.mutation)), batch: batch)
+        XCTAssertTrue(try library.prepareBatch().isEmpty)
+    }
+
+    func testPulledTombstoneClearsUndoAndRetainsLocalText() async throws {
+        let library = try Library(syncEnabled: true)
+        let local = try library.saveURL("https://example.com/remote-delete")
+        try library.saveContent(id: local.id, title: "Local text", text: "Keep this text")
+        let api = FixtureLibraryAPI()
+        try await library.sync(session: session(), client: api)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(try library.stageDeletion(id: local.id, now: now))
+        api.onPull = { _ in
+            NativeLibraryPage(protocolVersion: 1, changes: [
+                NativeLibraryChange(revision: "1", id: local.id, deleted: true, article: nil)
+            ], cursor: "remote-deletion", hasMore: false)
+        }
+
+        try await library.sync(session: session(), client: api)
+        XCTAssertTrue(try library.pendingDeletions().isEmpty)
+        XCTAssertFalse(try library.undoDeletion(id: local.id, now: now.addingTimeInterval(1)))
+        XCTAssertFalse(try library.finalizeExpiredDeletions(now: now.addingTimeInterval(7)))
+        XCTAssertTrue(try library.articles().isEmpty)
+        XCTAssertTrue(try library.textSnapshots(articleID: local.id).contains { $0.text == "Keep this text" })
+    }
+
+    func testDeletedReceiptClearsUndo() throws {
+        let library = try Library(syncEnabled: true)
+        let local = try library.saveURL("https://example.com/deleted-receipt")
+        let batch = try library.prepareBatch()
+        XCTAssertTrue(try library.stageDeletion(id: local.id))
+        let mutation = try XCTUnwrap(batch.first?.mutation)
+
+        try library.acknowledge(NativeLibraryAcknowledgment(protocolVersion: 1, results: [
+            NativeLibraryMutationResult(mutationId: mutation.mutationId, status: "deleted", articleId: local.id)
+        ]), batch: batch)
+        XCTAssertTrue(try library.pendingDeletions().isEmpty)
+        XCTAssertFalse(try library.undoDeletion(id: local.id))
+    }
+
     func testOptInAndLegacyBootstrapOnlyOnceAcrossRestart() async throws {
         let directory = try root(); defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("library.sqlite").path

@@ -22,17 +22,22 @@ final class ReadingUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-auth-live", "--ui-testing-sync-live"]
         app.launch()
         XCTAssertTrue(app.staticTexts["A shared web article"].waitForExistence(timeout: 20))
+        let libraryPicker = app.segmentedControls.firstMatch
+        let pickerY = libraryPicker.frame.minY
         app.staticTexts["A shared web article"].tap()
         app.buttons["Reading options"].tap()
-        app.buttons["Mark read"].tap()
+        app.buttons["Favorite"].tap()
         app.buttons["Paper Drive"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "waiting to sync")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(libraryPicker.frame.minY, pickerY, accuracy: 2, "Sync status must not shift the library picker")
         app.terminate()
         try setFixtureBackendOffline(false)
         app.launch()
         XCTAssertTrue(app.staticTexts["A shared web article"].waitForExistence(timeout: 20))
         app.staticTexts["A shared web article"].tap()
-        XCTAssertTrue(app.buttons["Read"].waitForExistence(timeout: 10))
+        app.buttons["Reading options"].tap()
+        XCTAssertTrue(app.buttons["Remove from Favorites"].waitForExistence(timeout: 10))
+        app.buttons["dismissReadingOptions"].tap()
         app.buttons["Paper Drive"].tap()
         app.buttons["Save a link"].tap()
         let input = app.textFields["articleURLInput"]
@@ -466,6 +471,64 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(expand.waitForNonExistence(timeout: 5))
     }
 
+    @MainActor func testDeleteUndoInLibraryAndReaderKeepsLibraryInPlace() {
+        let app = launchFreshApp()
+        let article = app.staticTexts["An offline test article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 15))
+        let picker = app.segmentedControls.firstMatch
+        let pickerY = picker.frame.minY
+        let undo = app.buttons["undoArticleDeletion"]
+        let confirmDelete = app.buttons.matching(identifier: "confirmArticleDelete").firstMatch
+
+        article.press(forDuration: 1)
+        app.buttons["articleContextDelete"].tap()
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Deleted"].exists)
+        XCTAssertFalse(article.exists)
+        XCTAssertEqual(picker.frame.minY, pickerY, accuracy: 2)
+        undo.tap()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+
+        article.tap()
+        app.buttons["articleEndDelete"].tap()
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Deleted"].exists)
+        XCTAssertFalse(article.exists)
+        XCTAssertEqual(picker.frame.minY, pickerY, accuracy: 2)
+        undo.tap()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testArchiveUndoKeepsEarlierDeleteUndoAvailable() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-ui-test-library", "--ui-testing-overlapping-undo"]
+        app.launch()
+        let first = app.staticTexts["An offline test article"]
+        let second = app.staticTexts["Another offline test article"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        XCTAssertTrue(second.exists)
+
+        first.press(forDuration: 0.7)
+        app.buttons["articleContextDelete"].tap()
+        app.buttons.matching(identifier: "confirmArticleDelete").firstMatch.tap()
+        second.press(forDuration: 0.7)
+        app.buttons["articleContextArchive"].tap()
+
+        let undoArchive = app.buttons["undoArticleArchive"]
+        let undoDelete = app.buttons["undoArticleDeletion"]
+        XCTAssertTrue(undoArchive.waitForExistence(timeout: 3))
+        XCTAssertTrue(undoDelete.isHittable)
+        undoDelete.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 3))
+        XCTAssertFalse(second.exists)
+        undoArchive.tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 3))
+    }
+
     @MainActor func testArticleContextMenuDeleteCanBeCancelled() throws {
         let app = launchFreshApp()
         let article = app.staticTexts["An offline test article"]
@@ -545,7 +608,7 @@ final class ReadingUITests: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts["An offline note"].waitForExistence(timeout: 5))
         app.buttons["Reading options"].tap()
-        app.buttons["Mark read"].tap()
+        app.buttons["Favorite"].tap()
         app.buttons["Reading options"].tap()
         app.buttons["Archive"].tap()
         reopen(app)
@@ -553,14 +616,76 @@ final class ReadingUITests: XCTestCase {
         app.staticTexts["An offline test article"].tap()
         XCTAssertTrue(app.staticTexts["An offline note"].waitForExistence(timeout: 5))
         app.buttons["Reading options"].tap()
-        XCTAssertTrue(app.buttons["Mark unread"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove from Favorites"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["View original site"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Move to Inbox"].waitForExistence(timeout: 5))
-        app.buttons["Move to Inbox"].tap()
+        XCTAssertTrue(app.buttons["Back to Queue"].waitForExistence(timeout: 5))
+        app.buttons["Back to Queue"].tap()
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Offline reader with note"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor func testQueueTagsFindArchivedArticles() {
+        let app = launchFreshApp()
+        let article = app.staticTexts["An offline test article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 15))
+        let libraryPicker = app.segmentedControls.firstMatch
+        let pickerY = libraryPicker.frame.minY
+        article.tap()
+        app.buttons["Reading options"].tap()
+        app.buttons["Edit tags"].tap()
+        let tags = app.textFields["articleTags"]
+        XCTAssertTrue(tags.waitForExistence(timeout: 5))
+        tags.tap()
+        tags.typeText("reference")
+        app.buttons["Save"].tap()
+        app.buttons["Reading options"].tap()
+        app.buttons["readerMenuArchive"].tap()
+        XCTAssertTrue(app.buttons["undoArticleArchive"].waitForExistence(timeout: 5))
+        XCTAssertFalse(article.exists)
+        XCTAssertEqual(libraryPicker.frame.minY, pickerY, accuracy: 2, "Undo must not shift the library picker")
+        app.segmentedControls.buttons["Search"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("reference")
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testSearchClearsFilterWhenLastSelectedTagIsRemoved() {
+        let app = launchFreshApp()
+        let article = app.staticTexts["An offline test article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 15))
+        let tagName = "reference"
+        let tags = app.textFields["articleTags"]
+
+        article.press(forDuration: 0.7)
+        app.buttons["Edit tags"].tap()
+        XCTAssertTrue(tags.waitForExistence(timeout: 5))
+        tags.tap()
+        tags.typeText(tagName)
+        app.buttons["Save"].tap()
+        app.segmentedControls.buttons["Search"].tap()
+
+        let filter = app.buttons["articleTagFilter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        filter.tap()
+        app.buttons[tagName].tap()
+        XCTAssertTrue(article.exists)
+
+        article.press(forDuration: 0.7)
+        app.buttons["Edit tags"].tap()
+        XCTAssertTrue(tags.waitForExistence(timeout: 5))
+        tags.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        tags.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: tagName.count))
+        app.buttons["Save"].tap()
+        XCTAssertTrue(filter.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(article.exists)
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("offline")
+        XCTAssertTrue(article.exists)
     }
 
     @MainActor func testReadingOptionsOffersViewOriginalSite() throws {
@@ -579,10 +704,10 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Notes"].exists)
         XCTAssertTrue(app.buttons["Larger text"].exists)
         XCTAssertTrue(app.buttons["Share"].exists)
-        XCTAssertFalse(app.buttons["Favorite"].exists)
+        XCTAssertTrue(app.buttons["Favorite"].exists)
         XCTAssertFalse(app.buttons["Summarize"].exists)
         XCTAssertFalse(app.buttons["Speed Read"].exists)
-        XCTAssertFalse(app.buttons["Tags"].exists)
+        XCTAssertTrue(app.buttons["Edit tags"].exists)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Reading options with View original site"
         attachment.lifetime = .keepAlways
