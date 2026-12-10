@@ -21,6 +21,7 @@ public struct Article: Codable, FetchableRecord, PersistableRecord, Identifiable
 
 public struct PendingArticleDeletion: Equatable, FetchableRecord, Decodable, Sendable {
     public let articleID: String
+    public let articleTitle: String
     public let expiresAt: Date
 }
 
@@ -115,6 +116,23 @@ public enum ArticleURL {
                 table.column("articleID", .text).primaryKey().references("article", onDelete: .cascade)
                 table.column("expiresAt", .datetime).notNull()
             }
+        }
+        migrator.registerMigration("v12-staged-delete-server-identity") { db in
+            try db.alter(table: "pending_article_deletion") { table in
+                table.add(column: "requiresOriginalID", .boolean).notNull().defaults(to: false)
+            }
+            try db.alter(table: "native_pending") { table in
+                table.add(column: "requiredServerID", .text)
+            }
+            // Old staged rows did not record when an alias was discovered. Preserve
+            // a different server ID when we cannot verify it was known at the tap.
+            try db.execute(sql: """
+                UPDATE pending_article_deletion SET requiresOriginalID = 1
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM native_mapping
+                    WHERE localID = pending_article_deletion.articleID AND serverID = clientID COLLATE NOCASE
+                )
+                """)
         }
         try migrator.migrate(database)
         annotationSyncEnabled = try database.read { try Bool.fetchOne($0, sql: "SELECT annotationsEnabled FROM native_sync_state WHERE singleton = 1") ?? false }
@@ -236,7 +254,11 @@ public enum ArticleURL {
     public func stageDeletion(id: String, now: Date = .now) throws -> Bool {
         try database.write { db in
             guard try Article.fetchOne(db, key: id) != nil, try !isDeleted(id: id, in: db) else { return false }
-            try db.execute(sql: "INSERT OR IGNORE INTO pending_article_deletion VALUES (?, ?)", arguments: [id, now.addingTimeInterval(7)])
+            let serverID = try String.fetchOne(db, sql: "SELECT serverID FROM native_mapping WHERE localID = ?", arguments: [id])
+            try db.execute(sql: """
+                INSERT OR IGNORE INTO pending_article_deletion (articleID, expiresAt, requiresOriginalID)
+                VALUES (?, ?, ?)
+                """, arguments: [id, now.addingTimeInterval(7), serverID == nil])
             return db.changesCount > 0
         }
     }
@@ -251,15 +273,23 @@ public enum ArticleURL {
 
     public func pendingDeletions() throws -> [PendingArticleDeletion] {
         try database.read { db in
-            try PendingArticleDeletion.fetchAll(db, sql: "SELECT * FROM pending_article_deletion ORDER BY expiresAt, rowid")
+            try PendingArticleDeletion.fetchAll(db, sql: """
+                SELECT pending.articleID, article.title AS articleTitle, pending.expiresAt
+                FROM pending_article_deletion pending JOIN article ON article.id = pending.articleID
+                ORDER BY pending.expiresAt, pending.rowid
+                """)
         }
     }
 
     @discardableResult public func finalizeExpiredDeletions(now: Date = .now) throws -> Bool {
         try database.write { db in
-            let ids = try String.fetchAll(db, sql: "SELECT articleID FROM pending_article_deletion WHERE expiresAt <= ?", arguments: [now])
-            for id in ids { try delete(id: id, in: db) }
-            return !ids.isEmpty
+            let expired = try Row.fetchAll(db, sql: """
+                SELECT articleID, requiresOriginalID FROM pending_article_deletion WHERE expiresAt <= ?
+                """, arguments: [now])
+            for deletion in expired {
+                try delete(id: deletion["articleID"], requiresOriginalID: deletion["requiresOriginalID"], in: db)
+            }
+            return !expired.isEmpty
         }
     }
 
@@ -267,13 +297,13 @@ public enum ArticleURL {
         try database.write { db in try delete(id: id, in: db) }
     }
 
-    private func delete(id: String, in db: Database) throws {
+    private func delete(id: String, requiresOriginalID: Bool = false, in db: Database) throws {
         try db.execute(sql: "DELETE FROM pending_article_deletion WHERE articleID = ?", arguments: [id])
         guard try !isDeleted(id: id, in: db), let article = try Article.fetchOne(db, key: id) else { return }
         try retainText(article, in: db)
         try retainArticleAnnotations(id: id, in: db)
         if syncEnabled {
-            try enqueueDelete(id: id, in: db)
+            try enqueueDelete(id: id, requiresOriginalID: requiresOriginalID, in: db)
         } else {
             try Article.deleteOne(db, key: id)
         }

@@ -26,10 +26,12 @@ struct NativeLibraryPending: FetchableRecord {
     let mutation: NativeLibraryMutation
     let frozen: Bool
     let overlayFlags: Bool
+    let requiredServerID: String?
     let annotationRevision: String?
     let annotationGeneration: Int?
     init(row: Row) throws {
         sequence = row["sequence"]; localID = row["localID"]; frozen = row["frozen"]; overlayFlags = row["overlayFlags"]; annotationRevision = row["annotationRevision"]; annotationGeneration = row["annotationGeneration"]
+        requiredServerID = row.hasColumn("requiredServerID") ? row["requiredServerID"] : nil
         let data: Data = row["payload"]
         mutation = try NativeLibraryWire.decoder().decode(NativeLibraryMutation.self, from: data)
     }
@@ -228,18 +230,27 @@ extension Library {
         try enqueue(NativeLibraryMutation(mutationId: UUID().uuidString.lowercased(), kind: "update", articleId: clientID, patch: patch), localID: id, in: db)
     }
 
-    func enqueueDelete(id: String, in db: Database) throws {
+    func enqueueDelete(id: String, requiresOriginalID: Bool = false, in db: Database) throws {
         let clientID = try ensureMapping(id: id, in: db)
         // An explicit local delete supersedes only assignments that have never been sent.
         // In-flight payloads remain immutable and resolve their server mapping before this delete.
         try db.execute(sql: "DELETE FROM native_pending WHERE localID = ? AND frozen = 0", arguments: [id])
-        try enqueue(NativeLibraryMutation(mutationId: UUID().uuidString.lowercased(), kind: "delete", articleId: clientID), localID: id, in: db)
+        let mutation = NativeLibraryMutation(mutationId: UUID().uuidString.lowercased(), kind: "delete", articleId: clientID)
+        try enqueue(mutation, localID: id, requiredServerID: requiresOriginalID ? clientID : nil, in: db)
         try db.execute(sql: "UPDATE native_mapping SET deleted = 1 WHERE localID = ?", arguments: [id])
     }
 
-    func enqueue(_ mutation: NativeLibraryMutation, localID: String, overlayFlags: Bool = false, in db: Database) throws {
+    func enqueue(
+        _ mutation: NativeLibraryMutation,
+        localID: String,
+        overlayFlags: Bool = false,
+        requiredServerID: String? = nil,
+        in db: Database
+    ) throws {
         let payload = try NativeLibraryWire.encoder().encode(mutation)
-        try db.execute(sql: "INSERT INTO native_pending(mutationID, localID, payload, overlayFlags) VALUES (?, ?, ?, ?)", arguments: [mutation.mutationId, localID, payload, overlayFlags])
+        try db.execute(sql: """
+            INSERT INTO native_pending(mutationID, localID, payload, overlayFlags, requiredServerID) VALUES (?, ?, ?, ?, ?)
+            """, arguments: [mutation.mutationId, localID, payload, overlayFlags, requiredServerID])
     }
 
     func isDeleted(id: String, in db: Database) throws -> Bool {
@@ -258,8 +269,13 @@ extension Library {
             var selected: [NativeLibraryPending] = []
             var localIDs: Set<String> = []
             var blockedUnmappedIDs: Set<String> = []
+            let stagedIDs = Set(try String.fetchAll(db, sql: "SELECT articleID FROM pending_article_deletion"))
             for var item in try pending(in: db) {
                 guard !localIDs.contains(item.localID) else { continue }
+                // A never-sent create could alias an existing server article and make
+                // finalization delete it. Hold new work for this article during Undo.
+                // Frozen assignments may already have reached the server and must replay.
+                guard item.frozen || !stagedIDs.contains(item.localID) else { continue }
                 if item.mutation.isAnnotation {
                     guard annotationSyncEnabled else { localIDs.insert(item.localID); continue }
                     if !item.frozen, !item.mutation.kind.hasSuffix(".delete"), let id = item.mutation.annotationID,
@@ -287,11 +303,26 @@ extension Library {
                 }
                 if blockedUnmappedIDs.contains(item.localID), item.mutation.kind != "delete" { continue }
                 localIDs.insert(item.localID)
+                var mutation = item.mutation
                 if !item.frozen {
-                    var mutation = item.mutation
-                    if let serverID = try String.fetchOne(db, sql: "SELECT serverID FROM native_mapping WHERE localID = ?", arguments: [item.localID]) {
-                        mutation.articleId = serverID
+                    let serverID = try String.fetchOne(db, sql: "SELECT serverID FROM native_mapping WHERE localID = ?", arguments: [item.localID])
+                    if let requiredServerID = item.requiredServerID {
+                        if let serverID, serverID.caseInsensitiveCompare(requiredServerID) != .orderedSame {
+                            try discardLocalAlias(item, serverID: serverID, in: db)
+                            continue
+                        }
+                        // An unresolved frozen create may have established a server alias.
+                        // A delete sent with its original ID would still follow that alias.
+                        if blockedUnmappedIDs.contains(item.localID) { continue }
                     }
+                    if let serverID { mutation.articleId = serverID }
+                }
+                let proposed = selected.map(\.mutation) + [mutation]
+                if try NativeLibraryWire.encoder().encode(NativeLibraryWire.Batch(protocolVersion: annotationSyncEnabled ? 2 : 1, mutations: proposed)).count > NativeLibraryWire.maxRequestBytes {
+                    if selected.isEmpty { throw NativeLibraryError.tooLarge }
+                    break
+                }
+                if !item.frozen {
                     let data = try NativeLibraryWire.encoder().encode(mutation)
                     let kind = mutation.kind.hasPrefix("note.") ? "note" : "highlight"
                     let annotationRevision = mutation.isAnnotation ? try String.fetchOne(db, sql: "SELECT revision FROM native_annotation_state WHERE kind = ? AND id = ? AND articleId = ?", arguments: [kind, mutation.annotationID, item.localID]) : nil
@@ -299,15 +330,28 @@ extension Library {
                     try db.execute(sql: "UPDATE native_pending SET payload = ?, frozen = 1, annotationRevision = ?, annotationGeneration = ? WHERE sequence = ?", arguments: [data, annotationRevision, generation, item.sequence])
                     item = try NativeLibraryPending.fetchOne(db, sql: "SELECT * FROM native_pending WHERE sequence = ?", arguments: [item.sequence])!
                 }
-                let proposed = selected.map(\.mutation) + [item.mutation]
-                if try NativeLibraryWire.encoder().encode(NativeLibraryWire.Batch(protocolVersion: annotationSyncEnabled ? 2 : 1, mutations: proposed)).count > NativeLibraryWire.maxRequestBytes {
-                    if selected.isEmpty { throw NativeLibraryError.tooLarge }
-                    break
-                }
                 selected.append(item)
                 if selected.count == 25 { break }
             }
             return selected
+        }
+    }
+
+    private func discardLocalAlias(_ item: NativeLibraryPending, serverID: String, in db: Database) throws {
+        try db.execute(sql: "DELETE FROM native_pending WHERE sequence = ?", arguments: [item.sequence])
+        try db.execute(sql: "UPDATE native_mapping SET serverID = NULL WHERE localID = ?", arguments: [item.localID])
+        try db.execute(sql: "DELETE FROM native_annotation_parent WHERE serverID = ? AND localID = ?", arguments: [serverID, item.localID])
+        let removedAnnotationParent = db.changesCount > 0
+        let hasVisibleCopy = try Bool.fetchOne(db, sql: """
+            SELECT EXISTS (
+                SELECT 1 FROM native_mapping mapping JOIN article ON article.id = mapping.localID
+                LEFT JOIN pending_article_deletion pending ON pending.articleID = mapping.localID
+                WHERE mapping.serverID = ? AND mapping.deleted = 0 AND pending.articleID IS NULL
+            )
+            """, arguments: [serverID]) == true
+        if !hasVisibleCopy || removedAnnotationParent {
+            // The incremental feed may already have delivered this article to the discarded row.
+            try db.execute(sql: "UPDATE native_sync_state SET cursor = NULL WHERE singleton = 1")
         }
     }
 
@@ -378,9 +422,8 @@ extension Library {
                     }
                     continue
                 }
-                if result.status == "deleted", let article = try Article.fetchOne(db, key: item.localID) {
-                    try retainText(article, in: db)
-                    try retainArticleAnnotations(id: item.localID, in: db)
+                if result.status == "deleted" {
+                    try retainDeletedArticle(id: item.localID, in: db)
                 }
                 try db.execute(sql: "UPDATE native_mapping SET serverID = ?, deleted = MAX(deleted, ?) WHERE localID = ?",
                     arguments: [result.articleId, result.status == "deleted", item.localID])
@@ -443,10 +486,7 @@ extension Library {
         for localID in localIDs {
             try db.execute(sql: "UPDATE native_mapping SET serverID = ? WHERE localID = ?", arguments: [change.id, localID])
             if change.deleted {
-                if let article = try Article.fetchOne(db, key: localID) {
-                    try retainText(article, in: db)
-                    try retainArticleAnnotations(id: localID, in: db)
-                }
+                try retainDeletedArticle(id: localID, in: db)
                 // Remote deletes hide rather than cascade-delete local notes/highlights.
                 try db.execute(sql: "UPDATE native_mapping SET deleted = 1 WHERE localID = ?", arguments: [localID])
                 continue
@@ -479,6 +519,14 @@ extension Library {
             try applyAnnotations(annotations, article: remote, localID: parent, revision: change.revision, in: db)
         }
     }
+    private func retainDeletedArticle(id: String, in db: Database) throws {
+        try db.execute(sql: "DELETE FROM pending_article_deletion WHERE articleID = ?", arguments: [id])
+        if let article = try Article.fetchOne(db, key: id) {
+            try retainText(article, in: db)
+            try retainArticleAnnotations(id: id, in: db)
+        }
+    }
+
     func quarantinedMutationError() throws -> NativeLibraryError? {
         try database.read { db in try pending(in: db).compactMap { try quarantineError($0.mutation) }.first }
     }

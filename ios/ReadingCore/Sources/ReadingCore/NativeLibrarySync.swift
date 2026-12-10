@@ -62,6 +62,12 @@ extension Library {
                 // A pull may discover the live parent for a deferred edit, or receive
                 // a new local edit while awaiting the response. Drain that fresh work once.
                 try await drainOutbox(session: verified, client: client, epoch: epoch)
+                if try syncCursor() == nil {
+                    // The late drain discarded a local alias and the canonical article needs a fresh pull.
+                    cursor = nil
+                    seen.removeAll()
+                    continue
+                }
                 try recordSyncSuccess()
                 if let error = try quarantinedMutationError() { throw error }
                 return

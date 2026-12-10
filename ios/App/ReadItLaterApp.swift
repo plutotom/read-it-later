@@ -62,7 +62,7 @@ private struct AccountReader: View {
     private let accountNamespace: String
     private var account: NativeAuthSession
     private var deletionTimer: Task<Void, Never>?
-    private(set) var pendingDeletion: PendingArticleDeletion?
+    private(set) var pendingDeletions: [PendingArticleDeletion] = []
     private var scheduledSync: Task<Void, Never>?
     private var needsSync = false
     private(set) var syncEnabled = false
@@ -94,6 +94,10 @@ private struct AccountReader: View {
                     if ProcessInfo.processInfo.arguments.contains("--ui-testing-long-article") {
                         let paragraphs = (1...20).map { "Passage \($0). " + String(repeating: "Synthetic reader text keeps the spoken passage far from the current viewport. ", count: 4) }
                         try testLibrary.saveContent(id: sample.id, title: "An offline test article", text: paragraphs.joined(separator: "\n\n"))
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("--ui-testing-overlapping-undo") {
+                        let other = try testLibrary.saveURL("https://example.com/offline-second")
+                        try testLibrary.saveContent(id: other.id, title: "Another offline test article", text: "A second synthetic article.")
                     }
                 }
                 library = testLibrary
@@ -137,7 +141,7 @@ private struct AccountReader: View {
     }
 
     func deactivate() {
-        deletionTimer?.cancel(); deletionTimer = nil; pendingDeletion = nil
+        deletionTimer?.cancel(); deletionTimer = nil; pendingDeletions = []
         scheduledSync?.cancel(); scheduledSync = nil
         library?.cancelSync()
         downloadGeneration = UUID(); downloading.removeAll(); articles = []; readingProgress = [:]; noteSearchText = [:]; inboxFeedback = nil; available = false; library = nil
@@ -151,7 +155,7 @@ private struct AccountReader: View {
                 deletions = try library?.pendingDeletions() ?? []
                 scheduleSync()
             }
-            pendingDeletion = deletions.last
+            pendingDeletions = deletions
             scheduleDeletionTimer(expiresAt: deletions.first?.expiresAt)
             articles = try library?.articles() ?? []
             readingProgress = try library?.readingProgressByArticle() ?? [:]
@@ -245,9 +249,15 @@ private struct AccountReader: View {
     }
 
     func undoDeletion(id: String) {
+        guard let library else { return }
         do {
-            _ = try library?.undoDeletion(id: id)
+            let restored = try library.undoDeletion(id: id)
             refresh()
+            if restored {
+                scheduleSync()
+            } else {
+                error = "This deletion can no longer be undone."
+            }
         } catch { self.error = error.localizedDescription }
     }
 

@@ -19,7 +19,7 @@ struct LibraryView: View {
     @Environment(\.scenePhase) private var phase
     @State private var search = ""
     @State private var filter = ArticleLibraryFilter.queue
-    @State private var selectedTag: String?
+    @State private var selectedTagKey: String?
     @State private var tagTarget: Article?
     @State private var archivedToUndo: String?
     @State private var openReaderID: String?
@@ -43,7 +43,7 @@ struct LibraryView: View {
             guard filter.includes(article) else { return false }
             guard filter == .search else { return true }
             let tags = article.tags ?? []
-            if let selectedTag, !tags.contains(where: { $0.caseInsensitiveCompare(selectedTag) == .orderedSame }) {
+            if let selectedTagKey, !tags.contains(where: { $0.lowercased() == selectedTagKey }) {
                 return false
             }
             let notes = model.annotationSyncEnabled ? model.noteSearchText[article.id] ?? "" : article.note
@@ -54,30 +54,23 @@ struct LibraryView: View {
     }
 
     var body: some View {
+        let tags = allTags
         NavigationStack {
             List {
                 Section {
-                    if model.syncEnabled {
-                        if model.pendingChanges > 0 {
-                            HStack(spacing: 6) {
-                                if model.syncing { ProgressView().controlSize(.small) }
-                                Text(model.syncing ? "Syncing…" : "\(model.pendingChanges) changes waiting to sync")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        if let message = model.syncError { Text(message).font(.caption).foregroundStyle(.orange) }
-                    }
                     Picker("Library", selection: $filter) {
                         ForEach(ArticleLibraryFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .listRowSeparator(.hidden)
 
-                    if filter == .search, !allTags.isEmpty {
-                        Picker("Filter by tag", selection: $selectedTag) {
+                    if filter == .search, !tags.isEmpty {
+                        Picker("Filter by tag", selection: $selectedTagKey) {
                             Text("All tags").tag(nil as String?)
-                            ForEach(allTags, id: \.self) { Text($0).tag(Optional($0)) }
+                            ForEach(tags, id: \.self) { Text($0).tag(Optional($0.lowercased())) }
                         }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("articleTagFilter")
                     }
                 }
 
@@ -115,32 +108,7 @@ struct LibraryView: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
             }
-            .overlay(alignment: .bottom) {
-                ZStack {
-                    if let archivedID = archivedToUndo {
-                        undoBanner("Archived", systemImage: "archivebox") {
-                            if model.mutate({ try $0.setArchived(id: archivedID, archived: false, keepQueuePosition: true) }) {
-                                archivedToUndo = nil
-                            }
-                        }
-                        .task(id: archivedID) {
-                            AccessibilityNotification.Announcement("Archived. Undo is available.").post()
-                            do { try await Task.sleep(for: .seconds(7)) } catch { return }
-                            archivedToUndo = nil
-                        }
-                        .transition(.opacity)
-                    } else if let deletion = model.pendingDeletion {
-                        undoBanner("Deleted", systemImage: "trash") {
-                            model.undoDeletion(id: deletion.articleID)
-                        }
-                        .task(id: deletion.articleID) {
-                            AccessibilityNotification.Announcement("Deleted. Undo is available.").post()
-                        }
-                        .transition(.opacity)
-                    }
-                }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: archivedToUndo != nil || model.pendingDeletion != nil)
-            }
+            .overlay(alignment: .bottom) { libraryFeedback }
             .safeAreaInset(edge: .bottom) {
                 if player.document != nil { MiniListeningPlayer(player: player) { showingPlayer = true } }
             }
@@ -148,6 +116,16 @@ struct LibraryView: View {
             .searchable(text: $search, prompt: "Search your library")
             .onChange(of: search) { _, value in
                 if !value.isEmpty { filter = .search }
+            }
+            .onChange(of: tags) { _, availableTags in
+                if let selectedTagKey, !availableTags.contains(where: { $0.lowercased() == selectedTagKey }) {
+                    self.selectedTagKey = nil
+                }
+            }
+            .onChange(of: model.pendingDeletions) { _, deletions in
+                if deletions.contains(where: { $0.articleID == archivedToUndo }) {
+                    archivedToUndo = nil
+                }
             }
             .sheet(item: $tagTarget) { article in
                 ArticleTagsSheet(article: article, model: model)
@@ -226,7 +204,6 @@ struct LibraryView: View {
         .confirmationDialog(model.syncEnabled ? "Delete this article from your account?" : "Delete article and its note from this iPhone?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 if let article = deleteTarget, model.stageDeletion(id: article.id) {
-                    archivedToUndo = nil
                     if player.document?.articleID == article.id { player.close() }
                 }
                 deleteTarget = nil
@@ -236,10 +213,74 @@ struct LibraryView: View {
         }
     }
 
-    private func undoBanner(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
+    private var libraryFeedback: some View {
+        VStack(spacing: 6) {
+            if model.syncEnabled, model.pendingChanges > 0 || model.syncError != nil {
+                VStack(alignment: .leading, spacing: 3) {
+                    if model.pendingChanges > 0 {
+                        HStack(spacing: 6) {
+                            if model.syncing { ProgressView().controlSize(.small) }
+                            Text(model.syncing ? "Syncing…" : "\(model.pendingChanges) changes waiting to sync")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let message = model.syncError { Text(message).foregroundStyle(.orange) }
+                }
+                .font(.caption)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .allowsHitTesting(false)
+                .padding(.horizontal, 16)
+            }
+            if let archivedID = archivedToUndo {
+                undoBanner("Archived", systemImage: "archivebox", actionID: "undoArticleArchive") {
+                    if model.mutate({ try $0.setArchived(id: archivedID, archived: false, keepQueuePosition: true) }) {
+                        archivedToUndo = nil
+                    }
+                }
+                .task(id: archivedID) {
+                    AccessibilityNotification.Announcement("Archived. Undo is available.").post()
+                    do { try await Task.sleep(for: .seconds(7)) } catch { return }
+                    if archivedToUndo == archivedID { archivedToUndo = nil }
+                }
+                .transition(.opacity)
+            }
+            ForEach(model.pendingDeletions, id: \.articleID) { deletion in
+                undoBanner(
+                    "Deleted",
+                    systemImage: "trash",
+                    detail: model.pendingDeletions.count > 1 ? deletion.articleTitle : nil,
+                    actionID: "undoArticleDeletion"
+                ) {
+                    model.undoDeletion(id: deletion.articleID)
+                }
+                .task(id: deletion.articleID) {
+                    AccessibilityNotification.Announcement("Deleted \(deletion.articleTitle). Undo is available.").post()
+                }
+                .transition(.opacity)
+            }
+        }
+        .padding(.bottom, 8)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: archivedToUndo)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.pendingDeletions.map(\.articleID))
+    }
+
+    private func undoBanner(
+        _ title: LocalizedStringKey,
+        systemImage: String,
+        detail: String? = nil,
+        actionID: String,
+        action: @escaping () -> Void
+    ) -> some View {
         HStack(spacing: 12) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.medium))
+            VStack(alignment: .leading, spacing: 2) {
+                Label(title, systemImage: systemImage)
+                    .font(.subheadline.weight(.medium))
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
             Spacer(minLength: 8)
             Button(action: action) {
                 Text("Undo")
@@ -249,6 +290,8 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.accentColor)
+            .accessibilityIdentifier(actionID)
+            .accessibilityHint(detail ?? "")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 2)
@@ -259,14 +302,13 @@ struct LibraryView: View {
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 8)
     }
 
     private func readerView(for id: String) -> some View {
         ReaderView(model: model, id: id, expandPlayer: { showingPlayer = true }, onArchived: {
             filter = .queue
             archivedToUndo = id
-        }, onDeleted: { archivedToUndo = nil })
+        })
     }
 
     private func articleRow(_ article: Article) -> some View {
@@ -347,6 +389,7 @@ struct LibraryView: View {
         Button { tagTarget = article } label: { Label("Edit tags", systemImage: "tag") }
         let archive = ArticleSwipeAction.archive(for: article)
         Button { changeArchive(article) } label: { Label(archive.accessibilityLabel, systemImage: archive.systemImage) }
+            .accessibilityIdentifier("articleContextArchive")
         Divider()
         ArticleLinkActions(article: article)
         Button(role: .destructive) { deleteTarget = article } label: { Label("Delete", systemImage: "trash") }

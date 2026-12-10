@@ -14,7 +14,6 @@ struct ReaderView: View {
     let id: String
     let expandPlayer: () -> Void
     let onArchived: () -> Void
-    let onDeleted: () -> Void
     @AppStorage("readerSize") private var readerSize = 19.0
     @State private var preparationTask: Task<Void, Never>?
     @State private var preparationID: UUID?
@@ -484,7 +483,6 @@ struct ReaderView: View {
     private func deleteArticle() {
         let playing = player.document?.articleID == id
         if model.stageDeletion(id: id) {
-            onDeleted()
             if playing { player.close() }
             dismiss()
         }
