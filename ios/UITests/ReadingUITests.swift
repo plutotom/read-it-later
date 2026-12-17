@@ -645,7 +645,6 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["undoArticleArchive"].waitForExistence(timeout: 5))
         XCTAssertFalse(article.exists)
         XCTAssertEqual(libraryPicker.frame.minY, pickerY, accuracy: 2, "Undo must not shift the library picker")
-        app.segmentedControls.buttons["Search"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
@@ -666,7 +665,7 @@ final class ReadingUITests: XCTestCase {
         tags.tap()
         tags.typeText(tagName)
         app.buttons["Save"].tap()
-        app.segmentedControls.buttons["Search"].tap()
+        app.searchFields.firstMatch.tap()
 
         let filter = app.buttons["articleTagFilter"]
         XCTAssertTrue(filter.waitForExistence(timeout: 5))

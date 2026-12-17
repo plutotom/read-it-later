@@ -47,7 +47,7 @@ struct SavedArticleNotice: View {
             .accessibilityLabel("Dismiss save confirmation")
         }
         .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .libraryFloatingSurface(radius: 20)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .accessibilityIdentifier("articleSaveConfirmation")
