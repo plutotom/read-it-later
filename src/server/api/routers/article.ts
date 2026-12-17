@@ -6,7 +6,7 @@ import {
   protectedProcedure,
   publicProcedure,
 } from "~/server/api/trpc";
-import { articles } from "~/server/db/schema";
+import { articles, notes } from "~/server/db/schema";
 import {
   articleCreateFromTextSchema,
   articleReExtractSchema,
@@ -23,6 +23,19 @@ import {
 } from "~/server/services/articleService";
 
 export const articleRouter = createTRPCRouter({
+  searchNotes: protectedProcedure.query(({ ctx }) =>
+    ctx.db.query.notes.findMany({
+      where: eq(notes.userId, ctx.session.user.id),
+      columns: { articleId: true, content: true },
+    }),
+  ),
+  setFavorite: protectedProcedure
+    .input(z.object({ id: z.string(), isFavorite: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      await updateArticle(ctx.db, ctx.session.user.id, input.id, {
+        isFavorite: input.isFavorite,
+      });
+    }),
   getAll: protectedProcedure.query(async ({ ctx }) => {
     const { data } = await listArticles(ctx.db, ctx.session.user.id, {
       isArchived: false,
@@ -48,7 +61,8 @@ export const articleRouter = createTRPCRouter({
       z.object({
         url: z.string().url(),
         folderId: z.string().optional(),
-        tags: z.array(z.string()).optional(),
+        tags: z.array(z.string().max(50)).max(20).optional(),
+        isArchived: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -56,7 +70,11 @@ export const articleRouter = createTRPCRouter({
     }),
 
   createFromText: protectedProcedure
-    .input(articleCreateFromTextSchema)
+    .input(
+      articleCreateFromTextSchema.extend({
+        isArchived: z.boolean().optional(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       return createArticleFromText(ctx.db, ctx.session.user.id, input);
     }),
@@ -87,6 +105,7 @@ export const articleRouter = createTRPCRouter({
           id: z.string(),
           title: z.string().min(1).optional(),
           url: z.string().url().optional(),
+          tags: z.array(z.string().max(50)).max(20).optional(),
         })
         .refine((data) => Boolean(data.title ?? data.url), {
           message: "At least one field (title or url) must be provided",
@@ -100,6 +119,7 @@ export const articleRouter = createTRPCRouter({
         {
           title: input.title,
           url: input.url,
+          tags: input.tags,
         },
       );
 

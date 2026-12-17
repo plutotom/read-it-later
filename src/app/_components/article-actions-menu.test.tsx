@@ -10,6 +10,12 @@ const state = vi.hoisted(() => ({
   paraEnabled: true,
 }));
 
+vi.mock("~/trpc/react", () => ({
+  api: {
+    useUtils: () => ({}),
+    article: { setFavorite: { useMutation: () => ({}) } },
+  },
+}));
 vi.mock("~/hooks/use-para-enabled", () => ({
   useParaEnabled: () => ({
     paraEnabled: state.paraEnabled,
@@ -150,4 +156,12 @@ it("marks a read article as unread from the menu", async () => {
     actionLabel("Mark as unread")?.click();
   });
   expect(state.setRead).toHaveBeenCalledWith("article-1", false);
+});
+
+it("keeps archived favorites editable outside the queue", async () => {
+  await mount({ isFavorite: true, isArchived: true });
+  expect(actionLabel("Remove from Favorites")).toBeDefined();
+  expect(actionLabel("Move to Top of Queue")).toBeUndefined();
+  expect(actionLabel("Move to Bottom of Queue")).toBeUndefined();
+  expect(actionLabel("Unarchive")).toBeDefined();
 });

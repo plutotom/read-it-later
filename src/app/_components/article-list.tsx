@@ -5,6 +5,7 @@
 
 "use client";
 
+import { queueComparator, useQueueRanks } from "~/lib/reading-queue";
 import { type Article } from "~/types/article";
 import { ArticleCard } from "./article-card";
 import { ArticleActionsMenu } from "./article-actions-menu";
@@ -38,8 +39,9 @@ interface ArticleListProps {
   onMoveToFolder?: (articleId: string, folderId: string | null) => void;
   showSearch?: boolean;
   showFilters?: boolean;
-  /** Inbox-only: Unread is a mark/filter, not a library destination. */
+  /** Queue-only: Unread is a mark/filter, not a library destination. */
   showUnreadFilter?: boolean;
+  place?: "Queue" | "Favorites" | "Archive" | "Search";
   isArchive?: boolean;
 }
 
@@ -54,8 +56,10 @@ export function ArticleList({
   showSearch = true,
   showFilters = false,
   showUnreadFilter = false,
+  place,
   isArchive = false,
 }: ArticleListProps) {
+  const ranks = useQueueRanks();
   const PAGE_SIZE = 10;
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title">("newest");
@@ -73,6 +77,7 @@ export function ArticleList({
       const query = searchQuery.toLowerCase();
       filtered = filtered.filter(
         (article) =>
+          article.url.toLowerCase().includes(query) ||
           article.title.toLowerCase().includes(query) ||
           (article.excerpt?.toLowerCase().includes(query) ?? false) ||
           article.content.toLowerCase().includes(query) ||
@@ -80,6 +85,7 @@ export function ArticleList({
       );
     }
 
+    if (place === "Queue") return filtered.sort(queueComparator(ranks));
     filtered.sort((a, b) => {
       switch (sortBy) {
         case "newest":
@@ -98,10 +104,20 @@ export function ArticleList({
     });
 
     return filtered;
-  }, [articles, searchQuery, sortBy, showUnreadFilter, unreadOnly]);
+  }, [
+    articles,
+    searchQuery,
+    sortBy,
+    showUnreadFilter,
+    unreadOnly,
+    place,
+    ranks,
+  ]);
 
   const heroArticle =
-    searchQuery.trim().length === 0 && filteredArticles.length > 0
+    place !== "Search" &&
+    searchQuery.trim().length === 0 &&
+    filteredArticles.length > 0
       ? filteredArticles[0]
       : null;
   const listArticles = heroArticle
@@ -243,22 +259,26 @@ export function ArticleList({
               className="text-foreground mb-2 text-2xl font-medium tracking-tight"
               style={{ fontFamily: "var(--font-app-display)" }}
             >
-              {searchQuery
-                ? "No articles found"
-                : unreadOnly
-                  ? "Caught up"
-                  : isArchive
-                    ? "Archive is empty"
-                    : "No articles yet"}
+              {place === "Favorites" && !searchQuery
+                ? "No favorites yet"
+                : searchQuery || place === "Search"
+                  ? "No articles found"
+                  : unreadOnly
+                    ? "Caught up"
+                    : isArchive
+                      ? "Archive is empty"
+                      : "No articles yet"}
             </h3>
             <p className="text-foreground-soft max-w-sm text-sm leading-relaxed">
-              {searchQuery
-                ? "Try adjusting your search terms or filters"
-                : unreadOnly
-                  ? "Nothing unread in Inbox."
-                  : isArchive
-                    ? "Articles you archive from Inbox appear here."
-                    : "Start by adding your first article to read later"}
+              {place === "Favorites" && !searchQuery
+                ? "Star an article to find it here."
+                : searchQuery || place === "Search"
+                  ? "Try adjusting your search terms or filters"
+                  : unreadOnly
+                    ? "Nothing unread in Queue."
+                    : isArchive
+                      ? "Articles you archive from Queue appear here."
+                      : "Start by adding your first article to read later"}
             </p>
           </div>
         ) : (
@@ -275,7 +295,11 @@ export function ArticleList({
                   <div className="grid min-h-[240px] grid-cols-1 sm:grid-cols-[1.2fr_0.8fr]">
                     <div className="p-5 sm:p-7">
                       <div className="text-muted-foreground text-xs tracking-[0.18em] uppercase">
-                        {heroIsUnread ? "Unread" : "Continue reading"}
+                        {heroArticle.isArchived
+                          ? "Archived"
+                          : heroIsUnread
+                            ? "Unread"
+                            : "Continue reading"}
                       </div>
                       <h2
                         className={
@@ -286,6 +310,9 @@ export function ArticleList({
                         style={{ fontFamily: "var(--font-app-display)" }}
                         data-unread={heroIsUnread ? "true" : undefined}
                       >
+                        {heroArticle.isFavorite && (
+                          <span aria-label="Favorite">★ </span>
+                        )}
                         {truncateText(heroArticle.title, HERO_TITLE_MAX_CHARS)}
                       </h2>
                       {heroArticle.excerpt && (
@@ -298,6 +325,14 @@ export function ArticleList({
                       )}
                       <div className="text-muted-foreground mt-5 flex flex-wrap items-center gap-2 text-xs">
                         <span>{getDomainFromUrl(heroArticle.url)}</span>
+                        {heroArticle.tags?.map((tag) => (
+                          <span
+                            key={tag}
+                            className="bg-background-deep rounded-full px-2 py-1"
+                          >
+                            {tag}
+                          </span>
+                        ))}
                         {heroArticle.readingTime && (
                           <>
                             <span>·</span>

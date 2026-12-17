@@ -1,12 +1,16 @@
+import { useSession } from "~/lib/auth-client";
+import {
+  useDestination,
+  moveInQueue,
+  type Destination,
+} from "~/lib/reading-queue";
+import { DestinationSelect } from "./destination-select";
+import { useState } from "react";
 import { GeneralContext } from "../(protected)/contexts/general-context";
 import { useContext, useEffect, useMemo } from "react";
 import { cn } from "~/lib/utils";
 import { AddArticleForm } from "./add-article-form";
 import { api } from "~/trpc/react";
-import {
-  patchArticleInListCache,
-  prependArticleToListCache,
-} from "~/lib/article-query-cache";
 import { X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 
@@ -44,36 +48,33 @@ export function AddArticleFormCard() {
     staleTime: 60_000,
   });
 
-  const createArticle = api.article.create.useMutation({
-    onSuccess: async (newArticle) => {
-      if (newArticle) {
-        await prependArticleToListCache(utils, newArticle);
-      } else {
-        await utils.article.getAll.refetch();
-      }
-      handleClose();
-    },
-  });
-
+  const { data: session } = useSession();
+  const { destination } = useDestination(session?.user.id);
+  const [override, setOverride] = useState<Destination>();
+  const place = override ?? destination;
+  useEffect(() => {
+    if (!isOpen) setOverride(undefined);
+  }, [isOpen]);
+  const refresh = async () => {
+    await Promise.all([
+      utils.article.getAll.invalidate(),
+      utils.article.getArchived.invalidate(),
+    ]);
+    handleClose();
+  };
+  const saved = async (article: { id: string }) => {
+    moveInQueue(article.id, place);
+    await refresh();
+  };
+  const createArticle = api.article.create.useMutation({ onSuccess: saved });
   const createArticleFromText = api.article.createFromText.useMutation({
-    onSuccess: async (newArticle) => {
-      if (newArticle) {
-        await prependArticleToListCache(utils, newArticle);
-      } else {
-        await utils.article.getAll.refetch();
-      }
-      handleClose();
-    },
+    onSuccess: saved,
   });
   const updateArticleMetadata = api.article.updateMetadata.useMutation({
     onSuccess: async (result) => {
-      if (result.article) {
-        await patchArticleInListCache(utils, result.article);
+      if (result.article)
         await utils.article.get.invalidate({ id: result.article.id });
-      } else {
-        await utils.article.getAll.refetch();
-      }
-      handleClose();
+      await refresh();
     },
   });
   const handleArticleSubmit = async (data: {
@@ -85,9 +86,15 @@ export function AddArticleFormCard() {
     folderId?: string;
     tags?: string[];
   }) => {
+    const tags = Array.from(
+      new Map(data.tags?.map((tag) => [tag.toLowerCase(), tag])).values(),
+    );
+    if (tags.length > 20 || tags.some((tag) => tag.length > 50))
+      throw new Error("Use up to 20 tags of 50 characters each.");
     if (metadataEditArticle) {
       await updateArticleMetadata.mutateAsync({
         id: metadataEditArticle.id,
+        tags,
         title: data.title ?? metadataEditArticle.title,
         url: data.url ?? metadataEditArticle.url,
       });
@@ -99,7 +106,8 @@ export function AddArticleFormCard() {
         author: data.author,
         publishedAt: data.publishedAt,
         folderId: data.folderId,
-        tags: data.tags,
+        tags,
+        isArchived: place === "Archive",
         url: data.url,
       });
     } else if (data.url) {
@@ -107,7 +115,8 @@ export function AddArticleFormCard() {
       await createArticle.mutateAsync({
         url: data.url,
         folderId: data.folderId,
-        tags: data.tags,
+        tags,
+        isArchived: place === "Archive",
       });
     }
   };
@@ -125,6 +134,7 @@ export function AddArticleFormCard() {
         ? {
             title: metadataEditArticle.title,
             url: metadataEditArticle.url,
+            tags: metadataEditArticle.tags,
           }
         : undefined,
     [metadataEditArticle],
@@ -178,19 +188,30 @@ export function AddArticleFormCard() {
             className="flex-1 overflow-y-auto px-4 py-4 sm:px-5"
             style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
           >
-            <AddArticleForm
-              onSubmit={handleArticleSubmit}
-              folders={folders}
-              isLoading={
-                createArticle.isPending ||
-                createArticleFromText.isPending ||
-                updateArticleMetadata.isPending
-              }
-              variant={isMetadataMode ? "metadata" : "add"}
-              initialValues={formInitialValues}
-              submitLabel={isMetadataMode ? "Save changes" : undefined}
-              onCancel={handleClose}
-            />
+            {!isMetadataMode && (
+              <div className="mb-5">
+                <DestinationSelect
+                  label="Save to"
+                  value={place}
+                  onChange={setOverride}
+                />
+              </div>
+            )}
+            {isOpen && (
+              <AddArticleForm
+                onSubmit={handleArticleSubmit}
+                folders={folders}
+                isLoading={
+                  createArticle.isPending ||
+                  createArticleFromText.isPending ||
+                  updateArticleMetadata.isPending
+                }
+                variant={isMetadataMode ? "metadata" : "add"}
+                initialValues={formInitialValues}
+                submitLabel={isMetadataMode ? "Save changes" : undefined}
+                onCancel={handleClose}
+              />
+            )}
           </div>
         </div>
       </div>

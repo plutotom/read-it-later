@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, CheckCircle, XCircle } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -12,7 +12,8 @@ import {
   CardTitle,
 } from "~/components/ui/card";
 import { api } from "~/trpc/react";
-import { prependArticleToListCache } from "~/lib/article-query-cache";
+import { useDestination, moveInQueue } from "~/lib/reading-queue";
+import { useSession } from "~/lib/auth-client";
 
 function AddArticleContent() {
   const searchParams = useSearchParams();
@@ -25,14 +26,12 @@ function AddArticleContent() {
   const url = searchParams.get("url");
   const title = searchParams.get("title");
 
-  const utils = api.useUtils();
+  const { data: session } = useSession();
+  const { destination } = useDestination(session?.user.id);
+  const started = useRef(false);
   const createArticle = api.article.create.useMutation({
-    onSuccess: async (newArticle) => {
-      if (newArticle) {
-        await prependArticleToListCache(utils, newArticle);
-      } else {
-        await utils.article.getAll.refetch();
-      }
+    onSuccess: (newArticle) => {
+      moveInQueue(newArticle.id, destination);
       setStatus("success");
       setMessage("Article saved successfully!");
       setIsProcessing(false);
@@ -45,17 +44,20 @@ function AddArticleContent() {
   });
 
   useEffect(() => {
+    if (started.current || !session) return;
+    started.current = true;
     if (url) {
       // Process the article
       createArticle.mutate({
-        url: decodeURIComponent(url),
+        url,
+        isArchived: destination === "Archive",
       });
     } else {
       setStatus("error");
       setMessage("Missing URL parameter");
       setIsProcessing(false);
     }
-  }, [url, createArticle]);
+  }, [url, createArticle, session, destination]);
 
   const handleClose = () => {
     window.close();

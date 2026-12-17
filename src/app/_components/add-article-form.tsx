@@ -157,7 +157,7 @@ export function AddArticleForm({
           url: normalizedUrl,
           title: title.trim(),
           folderId: folderId || undefined,
-          tags: tags.length > 0 ? tags : undefined,
+          tags: isMetadataMode || tags.length ? tags : undefined,
         });
         return;
       }
@@ -169,14 +169,14 @@ export function AddArticleForm({
           author: author.trim() || undefined,
           publishedAt: new Date(),
           folderId: folderId || undefined,
-          tags: tags.length > 0 ? tags : undefined,
+          tags: isMetadataMode || tags.length ? tags : undefined,
           url: normalizedUrl || undefined,
         });
       } else {
         await onSubmit({
           url: normalizedUrl,
           folderId: folderId || undefined,
-          tags: tags.length > 0 ? tags : undefined,
+          tags: isMetadataMode || tags.length ? tags : undefined,
         });
       }
 
@@ -255,7 +255,7 @@ export function AddArticleForm({
       await onSubmit({
         url: normalizedUrl,
         folderId: folderId || undefined,
-        tags: tags.length > 0 ? tags : undefined,
+        tags: isMetadataMode || tags.length ? tags : undefined,
       });
 
       // Reset form on success
@@ -272,6 +272,18 @@ export function AddArticleForm({
     }
   };
 
+  const tagField = (
+    <div className="space-y-2">
+      <Label htmlFor="article-tags">Tags</Label>
+      <Input
+        id="article-tags"
+        placeholder="Separate tags with commas"
+        value={tagsInput}
+        onChange={(e) => setTagsInput(e.target.value)}
+        disabled={isLoading || isPasting}
+      />
+    </div>
+  );
   const primaryLabel =
     submitLabel ??
     (isMetadataMode
@@ -340,6 +352,7 @@ export function AddArticleForm({
           </div>
         </div>
 
+        {tagField}
         {errors.general && (
           <Alert variant="destructive">
             <AlertDescription>{errors.general}</AlertDescription>
@@ -603,21 +616,24 @@ export function AddArticleForm({
         </div>
       )}
 
+      {tagField}
       {folders && folders.length > 0 && (
         <div className="space-y-2">
           <Label htmlFor="folder" className="text-foreground-soft">
             Folder (optional)
           </Label>
           <Select
-            value={folderId}
-            onValueChange={setFolderId}
+            value={folderId || "none"}
+            onValueChange={(value) =>
+              setFolderId(value === "none" ? "" : value)
+            }
             disabled={isLoading || isPasting}
           >
             <SelectTrigger id="folder" className={inputClassName}>
               <SelectValue placeholder="No folder" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">No folder</SelectItem>
+              <SelectItem value="none">No folder</SelectItem>
               {folders.map((folder) => (
                 <SelectItem key={folder.id} value={folder.id}>
                   {folder.name}

@@ -150,7 +150,7 @@ export async function getArticle(
 export async function createArticleFromUrl(
   db: Database,
   userId: string,
-  input: ArticleCreateInput,
+  input: ArticleCreateInput & { isArchived?: boolean },
 ): Promise<Article> {
   const url = normalizeArticleUrl(input.url);
   const extracted = await ArticleExtractor.extractFromUrl(url);
@@ -169,6 +169,7 @@ export async function createArticleFromUrl(
       readingTime: extracted.readingTime ?? null,
       folderId: input.folderId ?? null,
       tags: input.tags ?? null,
+      isArchived: input.isArchived ?? false,
       metadata: extracted.metadata ?? null,
     })
     .returning();
@@ -180,7 +181,7 @@ export async function createArticleFromUrl(
 export async function createArticleFromText(
   db: Database,
   userId: string,
-  input: ArticleCreateFromTextInput,
+  input: ArticleCreateFromTextInput & { isArchived?: boolean },
 ): Promise<Article> {
   const placeholderUrl = `text://manual-${Date.now()}-${Math.random()
     .toString(36)
@@ -214,6 +215,7 @@ export async function createArticleFromText(
       readingTime,
       folderId: input.folderId ?? null,
       tags: input.tags ?? null,
+      isArchived: input.isArchived ?? false,
       metadata: {
         siteName: "Manual Entry",
         siteUrl: articleUrl,

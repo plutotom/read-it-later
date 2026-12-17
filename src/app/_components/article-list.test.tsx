@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Article } from "~/types/article";
+import { moveInQueue } from "~/lib/reading-queue";
 
 vi.mock("~/hooks/use-para-enabled", () => ({
   useParaEnabled: () => ({ paraEnabled: false, isLoading: false }),
@@ -66,7 +67,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("keeps unread as a filter on Inbox, not a destination", async () => {
+it("keeps unread as a filter on Queue, not a destination", async () => {
   await act(async () => {
     root.render(
       <ArticleList
@@ -100,7 +101,7 @@ it("keeps unread as a filter on Inbox, not a destination", async () => {
   expect(container.textContent).not.toContain("Already read");
 });
 
-it("does not show the unread chip outside Inbox", async () => {
+it("does not show the unread chip outside Queue", async () => {
   await act(async () => {
     root.render(
       <ArticleList
@@ -115,4 +116,23 @@ it("does not show the unread chip outside Inbox", async () => {
   ).toBe(false);
   expect(container.querySelector("[data-unread]")).toBeNull();
   expect(container.textContent).not.toContain("Unread");
+});
+
+it("moves articles to either edge and retains their order after reopening Queue", async () => {
+  const items = [
+    article({ id: "a", title: "Older" }),
+    article({ id: "b", title: "Newer", createdAt: new Date(1) }),
+    article({ id: "c", title: "Newest", createdAt: new Date(2) }),
+  ];
+  const mount = () =>
+    root.render(<ArticleList articles={items} place="Queue" />);
+  await act(async () => mount());
+  expect(container.querySelector("h2")?.textContent).toBe("Newest");
+  await act(async () => moveInQueue("a", "Top of Queue"));
+  expect(container.querySelector("h2")?.textContent).toBe("Older");
+  await act(async () => moveInQueue("a", "Bottom of Queue"));
+  await act(async () => root.render(null));
+  await act(async () => mount());
+  expect(container.textContent).toMatch(/Newest.*Newer.*Older/);
+  localStorage.clear();
 });

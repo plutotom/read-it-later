@@ -88,6 +88,7 @@ export function ArticleCard({
             style={{ fontFamily: "var(--font-app-display)" }}
             data-unread={isUnread ? "true" : undefined}
           >
+            {article.isFavorite && <span aria-label="Favorite">★ </span>}
             {article.title}
           </div>
 
@@ -99,6 +100,14 @@ export function ArticleCard({
 
           <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-2 text-[11px]">
             <span>{domain}</span>
+            {article.tags?.map((tag) => (
+              <span
+                key={tag}
+                className="bg-background-deep rounded-full px-2 py-1"
+              >
+                {tag}
+              </span>
+            ))}
             {article.readingTime && (
               <>
                 <span>·</span>

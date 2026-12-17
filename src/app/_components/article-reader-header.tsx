@@ -5,6 +5,7 @@
 
 "use client";
 
+import { moveInQueue } from "~/lib/reading-queue";
 import { type MouseEvent } from "react";
 import Link from "next/link";
 import { type Article } from "~/types/article";
@@ -66,7 +67,8 @@ export function ArticleReaderHeader({
     },
   });
   const { mutate: unarchive } = api.article.unarchive.useMutation({
-    onSuccess: () => {
+    onSuccess: (result, { id }) => {
+      if (result.success) moveInQueue(id, "Bottom of Queue");
       void utils.article.get.invalidate({ id: article.id });
       void utils.article.getAll.invalidate();
       void utils.article.getArchived.invalidate();

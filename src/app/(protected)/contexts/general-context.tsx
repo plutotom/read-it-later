@@ -10,12 +10,14 @@ type GeneralContextType = {
     id: string;
     title: string;
     url: string;
+    tags?: string[];
   } | null;
   setMetadataEditArticle: (
     article: {
       id: string;
       title: string;
       url: string;
+      tags?: string[];
     } | null,
   ) => void;
 };
@@ -37,6 +39,7 @@ export const GeneralProvider = ({
     id: string;
     title: string;
     url: string;
+    tags?: string[];
   } | null>(null);
 
   return (

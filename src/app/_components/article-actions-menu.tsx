@@ -1,5 +1,7 @@
 "use client";
 
+import { api } from "~/trpc/react";
+import { moveInQueue } from "~/lib/reading-queue";
 import { type Article } from "~/types/article";
 import { useContext, useState, type PointerEvent } from "react";
 import { GeneralContext } from "../(protected)/contexts/general-context";
@@ -14,6 +16,9 @@ import {
 } from "~/components/ui/dropdown-menu";
 import {
   MoreVertical,
+  Star,
+  ArrowUpToLine,
+  ArrowDownToLine,
   ExternalLink,
   Pencil,
   Archive,
@@ -65,6 +70,16 @@ export function ArticleActionsMenu({
   viewMode = "reader",
   onViewModeChange,
 }: ArticleActionsMenuProps) {
+  const utils = api.useUtils();
+  const favorite = api.article.setFavorite.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.article.getAll.invalidate(),
+        utils.article.getArchived.invalidate(),
+        utils.article.get.invalidate({ id: article.id }),
+      ]);
+    },
+  });
   const { setMetadataEditArticle } = useContext(GeneralContext);
   const { paraEnabled } = useParaEnabled();
   const { setRead, isPending: isReadPending } = useSetArticleRead();
@@ -98,7 +113,7 @@ export function ArticleActionsMenu({
             <MoreVertical className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align={align} className="w-48">
+        <DropdownMenuContent align={align} className="w-60">
           {onViewModeChange && (
             <DropdownMenuItem
               onPointerDown={preventMenuClickThrough}
@@ -139,11 +154,12 @@ export function ArticleActionsMenu({
                 id: article.id,
                 title: article.title,
                 url: article.url,
+                tags: article.tags ?? [],
               });
             }}
           >
             <Pencil className="mr-2 h-4 w-4" />
-            Edit metadata
+            Edit metadata and tags
           </DropdownMenuItem>
 
           <DropdownMenuItem
@@ -162,6 +178,42 @@ export function ArticleActionsMenu({
             {article.isRead ? "Mark as unread" : "Mark as read"}
           </DropdownMenuItem>
 
+          <DropdownMenuItem
+            disabled={favorite.isPending}
+            onPointerDown={preventMenuClickThrough}
+            onClick={(e) => {
+              e.stopPropagation();
+              favorite.mutate({
+                id: article.id,
+                isFavorite: !article.isFavorite,
+              });
+            }}
+          >
+            <Star className="mr-2 h-4 w-4" />
+            {article.isFavorite ? "Remove from Favorites" : "Add to Favorites"}
+          </DropdownMenuItem>
+          {!article.isArchived && (
+            <>
+              {(["Top of Queue", "Bottom of Queue"] as const).map(
+                (place, i) => {
+                  const Icon = i === 0 ? ArrowUpToLine : ArrowDownToLine;
+                  return (
+                    <DropdownMenuItem
+                      key={place}
+                      onPointerDown={preventMenuClickThrough}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        moveInQueue(article.id, place);
+                      }}
+                    >
+                      <Icon className="mr-2 h-4 w-4" />
+                      Move to {place}
+                    </DropdownMenuItem>
+                  );
+                },
+              )}
+            </>
+          )}
           {paraEnabled && (
             <ParaToggle
               articleId={article.id}
