@@ -51,7 +51,7 @@ jobs:
     env:
       # Local TestFlight build 26 is reserved for the time-domain audio release.
       # The next manual dispatch is run 13, which must use build 27 or higher.
-      TESTFLIGHT_BUILD_OFFSET: "14"
+      TESTFLIGHT_BUILD_OFFSET: "15"
       APP_GROUP: group.com.isaiahproctor.readitlater
       APPLE_TEAM_ID: 3CVY7K9AJ6
 

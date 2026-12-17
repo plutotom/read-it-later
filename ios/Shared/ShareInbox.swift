@@ -60,22 +60,6 @@ enum ShareInbox {
         try JSONEncoder().encode(link).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    static func requestOpen(_ url: String, destination expected: ShareDestination) throws {
-        guard try destination() == expected else { throw NativeInboxError.signedOut }
-        let file = try directory(namespace: expected.namespace).appendingPathComponent("open-article.request")
-        try JSONEncoder().encode(url).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    }
-
-    static func consumeOpenRequest(namespace: String) throws -> String? {
-        let directory = try directory(namespace: namespace)
-        let file = directory.appendingPathComponent("open-article.request")
-        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        // Atomically take this request so a concurrent replacement remains available.
-        let claimed = directory.appendingPathComponent(UUID().uuidString + ".claimed")
-        try FileManager.default.moveItem(at: file, to: claimed)
-        defer { try? FileManager.default.removeItem(at: claimed) }
-        return try JSONDecoder().decode(String.self, from: Data(contentsOf: claimed))
-    }
     static func adoptLegacy(namespace: String) throws {
         let original = try root().appendingPathComponent("Inbox", isDirectory: true)
         guard FileManager.default.fileExists(atPath: original.path) else { return }

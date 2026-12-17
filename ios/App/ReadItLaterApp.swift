@@ -221,7 +221,6 @@ private struct AccountReader: View {
            !ProcessInfo.processInfo.arguments.contains("--ui-testing-import-inbox") { return [] }
         #endif
         let existingIDs = Set(articles.map(\.id))
-        let openRequest = try? ShareInbox.consumeOpenRequest(namespace: accountNamespace)
         var imported: [Article] = []
         do {
             try library?.importInbox(
@@ -232,15 +231,10 @@ private struct AccountReader: View {
             // App Group missing in this install; the library still opens.
         } catch { self.error = error.localizedDescription }
         refresh()
-        let requestedArticle = openRequest
-            .flatMap { try? ArticleURL.parse($0) }
-            .flatMap { url in
-                imported.first { $0.url == url.absoluteString } ?? articles.first { $0.url == url.absoluteString }
-            }
-        if let article = requestedArticle ?? imported.last {
-            inboxFeedback = SavedArticleFeedback(articleID: article.id, wasAlreadySaved: existingIDs.contains(article.id), openReader: requestedArticle != nil)
+        if let article = imported.last {
+            inboxFeedback = SavedArticleFeedback(articleID: article.id, wasAlreadySaved: existingIDs.contains(article.id))
+            scheduleSync()
         }
-        if !imported.isEmpty { scheduleSync() }
         return imported
     }
 

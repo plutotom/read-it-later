@@ -69,7 +69,6 @@ import UniformTypeIdentifiers
         case loading
         case ready(Link)
         case saved(Link)
-        case openQueued(Link)
         case unavailable(String)
     }
 
@@ -92,18 +91,6 @@ import UniformTypeIdentifiers
             saveError = error.localizedDescription
         }
     }
-    func queueReader(_ link: Link) {
-        guard case .saved = state else { return }
-        do {
-            try ShareInbox.requestOpen(link.url.absoluteString, destination: link.destination)
-            saveError = nil
-            state = .openQueued(link)
-            AccessibilityNotification.Announcement("Switch to Paper Drive to read this article.").post()
-        } catch {
-            saveError = error.localizedDescription
-        }
-    }
-
 }
 
 private struct ShareCaptureView: View {
@@ -137,19 +124,8 @@ private struct ShareCaptureView: View {
                             .font(.headline)
                             .accessibilityIdentifier("shareLinkSaved")
                         preview(link)
-                        Button("Read in Paper Drive", systemImage: "book") { share.queueReader(link) }
-                            .accessibilityIdentifier("shareOpenArticle")
                     } footer: {
-                        Text("Paper Drive downloads the article when you open the app.")
-                    }
-                case .openQueued(let link):
-                    Section {
-                        Label("Ready to open", systemImage: "book")
-                            .font(.headline)
-                            .accessibilityIdentifier("shareReaderQueued")
-                        preview(link)
-                    } footer: {
-                        Text("Switch to Paper Drive to open this article.")
+                        Text("Open Paper Drive to download the article.")
                     }
                 case .unavailable(let message):
                     Section {
@@ -174,7 +150,7 @@ private struct ShareCaptureView: View {
                     }
                 case .loading:
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
-                case .saved, .openQueued, .unavailable:
+                case .saved, .unavailable:
                     ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
                 }
             }
