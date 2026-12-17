@@ -2,8 +2,8 @@ import Foundation
 import GRDB
 
 public enum ArticleSaveDestination: String, CaseIterable, Sendable {
-    case queueBottom = "Bottom of Queue"
     case queueTop = "Top of Queue"
+    case queueBottom = "Bottom of Queue"
     case archive = "Archive"
 }
 

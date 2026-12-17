@@ -2,6 +2,25 @@ import XCTest
 @testable import ReadingCore
 
 final class InboxImportTests: XCTestCase {
+    @MainActor func testSharedLinksUseTheRequestedSaveDestination() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let library = try Library()
+        let existing = try library.saveURL("https://example.com/existing")
+        let file = directory.appendingPathComponent("shared.json")
+        let top = "https://example.com/shared-top"
+        try JSONEncoder().encode(top).write(to: file)
+        try library.importInbox(at: directory, destination: .queueTop)
+        XCTAssertEqual(ArticleQueue.inReadingOrder(try library.articles()).map(\.url), [top, existing.url])
+
+        let archive = "https://example.com/shared-archive"
+        try JSONEncoder().encode(archive).write(to: file)
+        try library.importInbox(at: directory, destination: .archive)
+        XCTAssertEqual(try library.articles().filter(\.isArchived).map(\.url), [archive])
+    }
+
     @MainActor func testSharedEssayPersistsAndIsReportedOnlyWhenAQueuedLinkIsConsumed() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

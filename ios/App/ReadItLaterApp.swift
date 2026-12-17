@@ -171,7 +171,7 @@ private struct AccountReader: View {
         catch { self.error = error.localizedDescription }
     }
 
-    @discardableResult func add(_ input: String, destination: ArticleSaveDestination = .queueBottom) -> Article? {
+    @discardableResult func add(_ input: String, destination: ArticleSaveDestination) -> Article? {
         do {
             guard let library else { return nil }
             let article = try library.saveURL(input, destination: destination)
@@ -222,7 +222,10 @@ private struct AccountReader: View {
         let existingIDs = Set(articles.map(\.id))
         var imported: [Article] = []
         do {
-            try library?.importInbox(at: ShareInbox.directory(namespace: accountNamespace)) { imported.append($0) }
+            try library?.importInbox(
+                at: ShareInbox.directory(namespace: accountNamespace),
+                destination: LibraryPreferences.saveDestination
+            ) { imported.append($0) }
         } catch is ShareInboxError {
             // App Group missing in this install; the library still opens.
         } catch { self.error = error.localizedDescription }

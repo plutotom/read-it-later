@@ -13,7 +13,6 @@ struct LibraryExport: FileDocument {
 struct LibraryView: View {
     @Bindable var model: LibraryModel
     @Environment(ListeningPlayer.self) private var player
-    @Environment(AccountAuth.self) private var auth
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showingPlayer = false
@@ -31,6 +30,7 @@ struct LibraryView: View {
     @State private var pendingSavedFeedback: SavedArticleFeedback?
     @State private var deleteTarget: Article?
     @State private var exportDocument = LibraryExport(data: Data())
+    @State private var exportRequested = false
     @State private var exporting = false
 
     private var filter: ArticleLibraryFilter { searching ? .search : destination }
@@ -153,53 +153,21 @@ struct LibraryView: View {
             if let feedback = model.inboxFeedback { presentSavedFeedback(feedback) }
         }
         .sheet(isPresented: $adding, onDismiss: showSavedFeedback) {
-            SaveArticleSheet(model: model) { article, wasAlreadySaved in
+            SaveArticleSheet(model: model, destination: LibraryPreferences.saveDestination) { article, wasAlreadySaved in
                 pendingSavedFeedback = SavedArticleFeedback(articleID: article.id, wasAlreadySaved: wasAlreadySaved)
                 Task { await model.download(article) }
             }
         }
-        .sheet(isPresented: $settings) {
-            NavigationStack {
-                Form {
-                    Section("Account") {
-                        if let session = auth.session {
-                            Text(session.user.name)
-                            Text(session.user.email).foregroundStyle(.secondary).accessibilityIdentifier("accountEmail")
-                        }
-                        if auth.offline { Text("Offline · downloaded articles are available.").foregroundStyle(.secondary) }
-                        Button("Sign out", role: .destructive) { Task { await auth.signOut() } }.accessibilityIdentifier("accountSignOut")
-                    }
-                    if model.syncEnabled {
-                        Section("Library sync") {
-                            LabeledContent("Waiting changes", value: String(model.pendingChanges)).accessibilityIdentifier("syncPending")
-                            if let date = model.lastSync { LabeledContent("Last synced") { Text(date, style: .relative) } }
-                            if let message = model.syncError { Text(message).foregroundStyle(.orange) }
-                            Button(model.syncing ? "Syncing…" : "Sync now") { Task { await model.synchronize() } }.disabled(model.syncing).accessibilityIdentifier("syncNow")
-                            Text("Articles, favorites, archive, notes, highlights and deletions sync with your web account. Queue order and tags are stored on this device. Offline edits stay queued for this account. Saved quotes remain available when their original position cannot be verified.").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    Section("Native reader") {
-                        Text("Your account library is available offline. Downloads contact the original website directly. Web sync requires the matching backend release.")
-                        Text("Deleting the app can remove your library. Export a backup before testing upgrades.")
-                    }
-                    SpeechSettings()
-                    Section("Storage") {
-                        NavigationLink {
-                            ManageStorageView(model: model)
-                        } label: { Label("Manage storage", systemImage: "internaldrive") }
-                    }
-                    Section("Backup") {
-                        Button("Export library as JSON") {
-                            if let data = model.export() {
-                                exportDocument = LibraryExport(data: data)
-                                settings = false
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exporting = true }
-                            }
-                        }
-                    }
-                    Section("Coming later") { Text("Annotation sync, rich HTML/images, folders, and PDFs are coming later. Account listening uses the voices configured on your backend.") }
-                }.navigationTitle("Settings")
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
+        .sheet(isPresented: $settings, onDismiss: {
+            if exportRequested {
+                exportRequested = false
+                exporting = true
+            }
+        }) {
+            LibrarySettingsView(model: model) { data in
+                exportDocument = LibraryExport(data: data)
+                exportRequested = true
+                settings = false
             }
         }
         .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .json, defaultFilename: "paper-drive-backup") { result in

@@ -7,8 +7,14 @@ struct SaveArticleSheet: View {
     var onSaved: (Article, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
-    @State private var destination = ArticleSaveDestination.queueBottom
+    @State private var destination: ArticleSaveDestination
     @State private var error: String?
+
+    init(model: LibraryModel, destination: ArticleSaveDestination, onSaved: @escaping (Article, Bool) -> Void) {
+        self.model = model
+        self.onSaved = onSaved
+        _destination = State(initialValue: destination)
+    }
 
     var body: some View {
         NavigationStack {
@@ -43,6 +49,9 @@ struct SaveArticleSheet: View {
                         Text(place.rawValue).tag(place)
                     }
                 }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("articleSaveDestination")
+                .accessibilityValue(destination.rawValue)
             }
             .navigationTitle("Save a link")
             .toolbar {

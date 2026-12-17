@@ -746,6 +746,35 @@ final class ReadingUITests: XCTestCase {
         XCTAssertEqual(app.buttons["showHighlights"].label, "Highlights (0)")
     }
 
+    @MainActor func testDefaultSaveDestinationStartsAtTopAndPersistsYourChoice() {
+        let app = launchFreshApp()
+        let save = app.buttons["Save a link"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        let destination = app.buttons["articleSaveDestination"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        XCTAssertEqual(destination.value as? String, "Top of Queue")
+        app.buttons["Cancel"].tap()
+
+        app.buttons["Settings"].tap()
+        let preference = app.buttons["defaultSaveDestination"]
+        XCTAssertTrue(preference.waitForExistence(timeout: 5))
+        preference.tap()
+        app.buttons["Bottom of Queue"].tap()
+        app.buttons["Done"].tap()
+
+        reopen(app)
+        save.tap()
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        XCTAssertEqual(destination.value as? String, "Bottom of Queue")
+        app.buttons["Cancel"].tap()
+
+        app.buttons["Settings"].tap()
+        preference.tap()
+        app.buttons["Top of Queue"].tap()
+        app.buttons["Done"].tap()
+    }
+
     @MainActor func testInvalidLinkKeepsDraftAndDuplicateKeepsOfflineText() throws {
         let app = launchFreshApp()
         app.buttons["Save a link"].tap()
@@ -807,10 +836,14 @@ final class ReadingUITests: XCTestCase {
         }
         XCTAssertTrue(share.waitForExistence(timeout: 20))
         share.tap()
-        let extensionButton = safari.cells["Paper Drive"]
+        let extensionName = ProcessInfo.processInfo.environment["PAPER_DRIVE_SHARE_NAME"] ?? "Paper Drive"
+        let extensionButton = safari.cells[extensionName]
         XCTAssertTrue(extensionButton.waitForExistence(timeout: 20))
         extensionButton.tap()
-        XCTAssertTrue(safari.staticTexts["Link saved. Open Paper Drive to download the text."].waitForExistence(timeout: 10))
+        let save = safari.buttons["shareSaveLink"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        XCTAssertTrue(safari.staticTexts["shareLinkSaved"].waitForExistence(timeout: 10))
         safari.buttons["Done"].tap()
         app.activate()
         XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 10))
