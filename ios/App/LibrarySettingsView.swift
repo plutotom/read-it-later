@@ -91,6 +91,7 @@ struct LibrarySettingsView: View {
                         .accessibilityIdentifier("accountSignOut")
                 }
             }
+            .onChange(of: saveDestination) { _, location in ShareInbox.preferredLocation = location }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

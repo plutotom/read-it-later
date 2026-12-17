@@ -1,10 +1,22 @@
 import Foundation
 import GRDB
 
-public enum ArticleSaveDestination: String, CaseIterable, Sendable {
+public enum ArticleSaveDestination: String, CaseIterable, Codable, Sendable {
     case queueTop = "Top of Queue"
     case queueBottom = "Bottom of Queue"
     case archive = "Archive"
+}
+
+public struct SharedArticleLink: Codable, Sendable {
+    public let url: String
+    public let destination: ArticleSaveDestination
+    public let tags: [String]
+
+    public init(url: String, destination: ArticleSaveDestination, tags: [String]) {
+        self.url = url
+        self.destination = destination
+        self.tags = tags
+    }
 }
 
 public enum ArticleTagError: LocalizedError {

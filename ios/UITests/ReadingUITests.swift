@@ -822,11 +822,7 @@ final class ReadingUITests: XCTestCase {
         let app = launchFreshApp(importSharedLinks: true)
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         defer { safari.terminate() }
-        safari.launch()
-        let address = safari.textFields["Address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 10))
-        address.tap()
-        address.typeText("https://example.org/\n")
+        safari.open(URL(string: "https://example.org/")!)
         let pageText = safari.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "documentation")).firstMatch
         XCTAssertTrue(pageText.waitForExistence(timeout: 40))
         let share = safari.buttons["Share"]
@@ -842,13 +838,25 @@ final class ReadingUITests: XCTestCase {
         extensionButton.tap()
         let save = safari.buttons["shareSaveLink"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
+        safari.buttons["shareSaveLocation"].tap()
+        safari.buttons["Archive"].tap()
+        let tags = safari.textFields["shareTags"]
+        tags.tap()
+        tags.typeText("from safari")
         save.tap()
         XCTAssertTrue(safari.staticTexts["shareLinkSaved"].waitForExistence(timeout: 10))
+        safari.buttons["shareOpenArticle"].tap()
+        XCTAssertTrue(safari.staticTexts["shareReaderQueued"].waitForExistence(timeout: 10))
         safari.buttons["Done"].tap()
+
         app.activate()
-        XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textViews["articleText"].waitForExistence(timeout: 20))
+        app.buttons["Paper Drive"].tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Archive"].isSelected)
         XCTAssertTrue(app.staticTexts["Example Domain"].waitForExistence(timeout: 50))
+        XCTAssertTrue(app.staticTexts["from safari"].exists)
         reopen(app)
+        app.segmentedControls.buttons["Archive"].tap()
         app.staticTexts["Example Domain"].tap()
         XCTAssertTrue(app.textViews["articleText"].waitForExistence(timeout: 5))
         let attachment = XCTAttachment(screenshot: app.screenshot())

@@ -1,3 +1,4 @@
+import ReadingCore
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -68,16 +69,22 @@ import UniformTypeIdentifiers
         case loading
         case ready(Link)
         case saved(Link)
+        case openQueued(Link)
         case unavailable(String)
     }
 
     var state = State.loading
     var saveError: String?
+    var location = ShareInbox.preferredLocation
+    var tags = ""
 
     func save(_ link: Link) {
         guard case .ready = state else { return }
         do {
-            try ShareInbox.save(link.url, destination: link.destination)
+            let url = try ArticleURL.parse(link.url.absoluteString)
+            let names = try ArticleQueue.normalizedTags(tags.components(separatedBy: ","))
+            let payload = SharedArticleLink(url: url.absoluteString, destination: location, tags: names)
+            try ShareInbox.save(payload, destination: link.destination)
             saveError = nil
             state = .saved(link)
             AccessibilityNotification.Announcement("Link saved.").post()
@@ -85,10 +92,22 @@ import UniformTypeIdentifiers
             saveError = error.localizedDescription
         }
     }
+    func queueReader(_ link: Link) {
+        guard case .saved = state else { return }
+        do {
+            try ShareInbox.requestOpen(link.url.absoluteString, destination: link.destination)
+            saveError = nil
+            state = .openQueued(link)
+            AccessibilityNotification.Announcement("Switch to Paper Drive to read this article.").post()
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
 }
 
 private struct ShareCaptureView: View {
-    let share: ShareCapture
+    @Bindable var share: ShareCapture
     let close: () -> Void
 
     var body: some View {
@@ -100,11 +119,17 @@ private struct ShareCaptureView: View {
                 case .ready(let link):
                     Section {
                         preview(link)
-                    } footer: {
-                        Text("Uses your default save location in Paper Drive.")
                     }
-                    if let error = share.saveError {
-                        Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.secondary) }
+                    Section("Organize") {
+                        Picker("Save to", selection: $share.location) {
+                            ForEach(ArticleSaveDestination.allCases, id: \.self) { location in
+                                Text(location.rawValue).tag(location)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("shareSaveLocation")
+                        TextField("Tags", text: $share.tags, prompt: Text("Optional, separated by commas"))
+                            .accessibilityIdentifier("shareTags")
                     }
                 case .saved(let link):
                     Section {
@@ -112,8 +137,19 @@ private struct ShareCaptureView: View {
                             .font(.headline)
                             .accessibilityIdentifier("shareLinkSaved")
                         preview(link)
+                        Button("Read in Paper Drive", systemImage: "book") { share.queueReader(link) }
+                            .accessibilityIdentifier("shareOpenArticle")
                     } footer: {
-                        Text("Open Paper Drive to download the article.")
+                        Text("Paper Drive downloads the article when you open the app.")
+                    }
+                case .openQueued(let link):
+                    Section {
+                        Label("Ready to open", systemImage: "book")
+                            .font(.headline)
+                            .accessibilityIdentifier("shareReaderQueued")
+                        preview(link)
+                    } footer: {
+                        Text("Switch to Paper Drive to open this article.")
                     }
                 case .unavailable(let message):
                     Section {
@@ -121,6 +157,9 @@ private struct ShareCaptureView: View {
                             .font(.headline)
                         Text(message).foregroundStyle(.secondary)
                     }
+                }
+                if let error = share.saveError {
+                    Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.secondary) }
                 }
             }
             .navigationTitle("Paper Drive")
@@ -135,7 +174,7 @@ private struct ShareCaptureView: View {
                     }
                 case .loading:
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
-                case .saved, .unavailable:
+                case .saved, .openQueued, .unavailable:
                     ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
                 }
             }

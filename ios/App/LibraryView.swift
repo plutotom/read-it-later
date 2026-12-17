@@ -476,6 +476,11 @@ struct LibraryView: View {
         guard let article = model.articles.first(where: { $0.id == feedback.articleID }) else { return }
         clearSearch()
         destination = article.isArchived ? .archive : .queue
+        if feedback.openReader {
+            savedFeedback = nil
+            openReaderID = article.id
+            return
+        }
         withAnimation(saveFeedbackAnimation) { savedFeedback = feedback }
     }
 }

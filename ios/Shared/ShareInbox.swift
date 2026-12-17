@@ -1,4 +1,5 @@
 import Foundation
+import ReadingCore
 
 struct ShareDestination: Codable, Equatable, Sendable {
     let namespace: String
@@ -40,10 +41,40 @@ enum ShareInbox {
             try JSONEncoder().encode(value).write(to: path, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } else if FileManager.default.fileExists(atPath: path.path) { try FileManager.default.removeItem(at: path) }
     }
-    static func save(_ url: URL, destination expected: ShareDestination) throws {
+    static var preferredLocation: ArticleSaveDestination {
+        get {
+            guard let path = try? root().appendingPathComponent("ShareSaveLocation.json"),
+                  let data = try? Data(contentsOf: path),
+                  let location = try? JSONDecoder().decode(ArticleSaveDestination.self, from: data) else { return .queueTop }
+            return location
+        }
+        set {
+            guard let path = try? root().appendingPathComponent("ShareSaveLocation.json") else { return }
+            try? JSONEncoder().encode(newValue).write(to: path, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    static func save(_ link: SharedArticleLink, destination expected: ShareDestination) throws {
         guard try destination() == expected else { throw NativeInboxError.signedOut }
         let file = try directory(namespace: expected.namespace).appendingPathComponent(UUID().uuidString).appendingPathExtension("json")
-        try JSONEncoder().encode(url.absoluteString).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try JSONEncoder().encode(link).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func requestOpen(_ url: String, destination expected: ShareDestination) throws {
+        guard try destination() == expected else { throw NativeInboxError.signedOut }
+        let file = try directory(namespace: expected.namespace).appendingPathComponent("open-article.request")
+        try JSONEncoder().encode(url).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func consumeOpenRequest(namespace: String) throws -> String? {
+        let directory = try directory(namespace: namespace)
+        let file = directory.appendingPathComponent("open-article.request")
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        // Atomically take this request so a concurrent replacement remains available.
+        let claimed = directory.appendingPathComponent(UUID().uuidString + ".claimed")
+        try FileManager.default.moveItem(at: file, to: claimed)
+        defer { try? FileManager.default.removeItem(at: claimed) }
+        return try JSONDecoder().decode(String.self, from: Data(contentsOf: claimed))
     }
     static func adoptLegacy(namespace: String) throws {
         let original = try root().appendingPathComponent("Inbox", isDirectory: true)

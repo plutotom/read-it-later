@@ -148,16 +148,22 @@ public enum ArticleURL {
         try database.backup(to: destination)
     }
 
-    @discardableResult public func saveURL(_ input: String, destination: ArticleSaveDestination = .queueBottom) throws -> Article {
+    @discardableResult public func saveURL(_ input: String, destination: ArticleSaveDestination = .queueBottom, tags: [String] = []) throws -> Article {
         let url = try ArticleURL.parse(input)
+        let tags = try ArticleQueue.normalizedTags(tags)
         return try database.write { db in
-            if let existing = try Article.fetchOne(db, sql: "SELECT article.* FROM article LEFT JOIN native_mapping ON native_mapping.localID = article.id WHERE url = ? AND COALESCE(native_mapping.deleted, 0) = 0 ORDER BY createdAt, article.id LIMIT 1", arguments: [url.absoluteString]) {
+            if var existing = try Article.fetchOne(db, sql: "SELECT article.* FROM article LEFT JOIN native_mapping ON native_mapping.localID = article.id WHERE url = ? AND COALESCE(native_mapping.deleted, 0) = 0 ORDER BY createdAt, article.id LIMIT 1", arguments: [url.absoluteString]) {
                 // Explicitly saving this link again cancels a staged deletion of the same article.
                 try db.execute(sql: "DELETE FROM pending_article_deletion WHERE articleID = ?", arguments: [existing.id])
+                if !tags.isEmpty {
+                    existing.tags = try ArticleQueue.normalizedTags((existing.tags ?? []) + tags)
+                    try existing.update(db, columns: [Column("tags")])
+                }
                 return existing
             }
             var article = Article(id: UUID().uuidString.lowercased(), url: url.absoluteString, title: url.host ?? "Saved article", text: "", note: "", isRead: false, isFavorite: false, createdAt: Date(), error: nil)
             article.isArchived = destination == .archive
+            article.tags = tags.isEmpty ? nil : tags
             if !article.isArchived {
                 article.queuePosition = try nextQueuePosition(atTop: destination == .queueTop, in: db)
             }
@@ -180,8 +186,15 @@ public enum ArticleURL {
         var firstError: (any Error)?
         for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where file.pathExtension == "json" {
             do {
-                let input = try JSONDecoder().decode(String.self, from: Data(contentsOf: file))
-                let article = try saveURL(input, destination: destination)
+                let bytes = try Data(contentsOf: file)
+                let decoder = JSONDecoder()
+                let article: Article
+                if let legacyURL = try? decoder.decode(String.self, from: bytes) {
+                    article = try saveURL(legacyURL, destination: destination)
+                } else {
+                    let shared = try decoder.decode(SharedArticleLink.self, from: bytes)
+                    article = try saveURL(shared.url, destination: shared.destination, tags: shared.tags)
+                }
                 try FileManager.default.removeItem(at: file) // Remove only after durable DB commit.
                 onImported?(article)
             } catch {

@@ -21,6 +21,28 @@ final class InboxImportTests: XCTestCase {
         XCTAssertEqual(try library.articles().filter(\.isArchived).map(\.url), [archive])
     }
 
+    @MainActor func testStructuredShareOverridesDefaultAndAddsTagsToExistingArticle() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let library = try Library()
+        let file = directory.appendingPathComponent("shared.json")
+        let url = "https://example.com/new"
+        try JSONEncoder().encode(SharedArticleLink(url: url, destination: .archive, tags: ["Read later"])).write(to: file)
+        try library.importInbox(at: directory, destination: .queueTop)
+        let imported = try XCTUnwrap(library.articles().first)
+        XCTAssertTrue(imported.isArchived)
+        XCTAssertEqual(imported.tags, ["Read later"])
+
+        try JSONEncoder().encode(SharedArticleLink(url: url, destination: .queueBottom, tags: ["read later", "From Safari"])).write(to: file)
+        try library.importInbox(at: directory, destination: .queueTop)
+        let existing = try XCTUnwrap(library.articles().first)
+        XCTAssertEqual(existing.id, imported.id)
+        XCTAssertTrue(existing.isArchived)
+        XCTAssertEqual(existing.tags, ["Read later", "From Safari"])
+    }
+
     @MainActor func testSharedEssayPersistsAndIsReportedOnlyWhenAQueuedLinkIsConsumed() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

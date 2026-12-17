@@ -5,6 +5,7 @@ struct SavedArticleFeedback {
     let id = UUID()
     let articleID: String
     let wasAlreadySaved: Bool
+    var openReader = false
 }
 
 struct SavedArticleNotice: View {
