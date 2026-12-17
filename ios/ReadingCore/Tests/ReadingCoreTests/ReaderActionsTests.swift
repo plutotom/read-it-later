@@ -5,7 +5,7 @@ final class ReaderActionsTests: XCTestCase {
     private func context(
         isWebView: Bool = false,
         canSwitchView: Bool = true,
-        isRead: Bool = false,
+        isFavorite: Bool = false,
         isArchived: Bool = false,
         canListen: Bool = true,
         listenTitle: String = "Listen",
@@ -19,7 +19,7 @@ final class ReaderActionsTests: XCTestCase {
         ReaderActionCatalog.Context(
             isWebView: isWebView,
             canSwitchView: canSwitchView,
-            isRead: isRead,
+            isFavorite: isFavorite,
             isArchived: isArchived,
             annotationSyncEnabled: false,
             canListen: canListen,
@@ -54,7 +54,7 @@ final class ReaderActionsTests: XCTestCase {
     func testOverflowGroupsMatchExistingActionsWithoutUnsupportedTools() {
         let groups = ReaderActionCatalog.overflowGroups(for: context())
         XCTAssertEqual(groups.map { $0.map(\.kind) }, [
-            [.markRead, .archive, .delete],
+            [.favorite, .tags, .archive, .delete],
             [.notes, .highlights, .largerText, .smallerText],
             [.switchView, .listen, .viewOriginalSite],
             [.share],
@@ -62,20 +62,20 @@ final class ReaderActionsTests: XCTestCase {
         let kinds = Set(groups.flatMap { $0.map(\.kind) })
         XCTAssertTrue(groups[0].last?.isDestructive == true)
         XCTAssertEqual(groups[0].last?.title, "Delete")
-        XCTAssertFalse(kinds.contains { ["summarize", "speedRead", "tags", "favorite"].contains($0.rawValue) })
+        XCTAssertFalse(kinds.contains { ["summarize", "speedRead"].contains($0.rawValue) })
         XCTAssertEqual(groups.flatMap { $0 }.map(\.title), [
-            "Mark read", "Archive", "Delete",
+            "Favorite", "Edit tags", "Archive", "Delete",
             "Notes", "Highlights", "Larger text", "Smaller text",
             "Switch to Web view", "Listen", "View original site",
             "Share",
         ])
     }
 
-    func testOverflowAdaptsReadArchiveWebAndSavedVersions() {
-        let archived = context(isWebView: true, isRead: true, isArchived: true, showSavedVersions: true)
+    func testOverflowAdaptsFavoriteArchiveWebAndSavedVersions() {
+        let archived = context(isWebView: true, isFavorite: true, isArchived: true, showSavedVersions: true)
         let items = ReaderActionCatalog.overflowItems(for: archived)
         XCTAssertEqual(items.map(\.title), [
-            "Mark unread", "Move to Inbox", "Delete",
+            "Remove from Favorites", "Edit tags", "Back to Queue", "Delete",
             "Notes", "Highlights",
             "Switch to Reader view", "View original site",
             "Share", "Saved text versions",
@@ -110,7 +110,7 @@ final class ReaderActionsTests: XCTestCase {
         XCTAssertEqual(ReaderActionCatalog.toolbar(for: limited).map(\.kind), [.notes, .more])
         XCTAssertEqual(
             ReaderActionCatalog.overflowItems(for: limited).map(\.kind),
-            [.markRead, .archive, .delete, .notes, .largerText, .smallerText]
+            [.favorite, .tags, .archive, .delete, .notes, .largerText, .smallerText]
         )
     }
 }
