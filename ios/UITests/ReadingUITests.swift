@@ -235,7 +235,10 @@ final class ReadingUITests: XCTestCase {
     @MainActor private func openStorage(_ app: XCUIApplication) {
         app.buttons["Settings"].tap()
         let storage = app.buttons["Manage storage"]
-        for _ in 0..<5 where !storage.isHittable { app.swipeUp() }
+        // XCTest can consider a partially visible row hittable while its center is offscreen.
+        for _ in 0..<5 where !storage.isHittable || storage.frame.midY > app.frame.maxY - 44 {
+            app.swipeUp()
+        }
         XCTAssertTrue(storage.waitForExistence(timeout: 5))
         storage.tap()
         XCTAssertTrue(app.navigationBars["Manage storage"].waitForExistence(timeout: 5))
