@@ -42,9 +42,13 @@ The player can use the same authenticated Google listening API as the web. Accou
 - Persistent audio cache: configurable on-device limit (200 MB by default), 28-day inactivity cleanup, and durable private backend reuse. Silent mode remains available for testing.
 - Core tests and macOS CI build of the app and extension.
 
-## Offline reader images
+## Reader media
 
 Saving an article on iOS also downloads up to 12 HTTPS images alongside its text. Re-share the same link to refresh an older download. Images stay on that device and are cleared with downloaded text. Image failures leave the article readable. The reader keeps the original text offsets for highlights and narration.
+
+Tap an image to zoom. Code, table data and media links also stay on-device. The reader provides basic keyword and comment coloring and a copy button for preformatted blocks. Open a table to scroll its grid while retaining the original selectable text. Tables over 200 rows or 24 columns retain text only. The grid does not merge cells.
+
+Direct HTTPS video and audio stream on demand. Supported YouTube, Vimeo, Spotify, SoundCloud and Apple Podcasts embeds open in an in-app Safari sheet. Playback requires a connection. Arbitrary frames and publisher scripts are excluded. Use the original page for unsupported interactive content.
 
 ## Deliberately not included
 

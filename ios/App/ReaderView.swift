@@ -25,6 +25,8 @@ struct ReaderView: View {
     @State private var editingNoteID: String?
     @State private var notes: [LibraryNote] = []
     @State private var noteError: String?
+    @State private var blocks: [ReaderBlock] = []
+    @State private var presentedMedia: ReaderMedia?
     @State private var images: [ArticleImage] = []
     @State private var highlights: [Highlight] = []
     @State private var showingHighlights = false
@@ -80,7 +82,7 @@ struct ReaderView: View {
                             Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
                         }
                         if article.isDownloaded {
-                            HighlightTextView(articleID: id, text: article.text, images: images, highlights: highlights, fontSize: readerSize,
+                            HighlightTextView(articleID: id, text: article.text, images: images, blocks: blocks, presentMedia: { presentedMedia = $0 }, highlights: highlights, fontSize: readerSize,
                                               activeRange: textMatches ? player.currentChunk?.range : nil,
                                               wordRange: textMatches ? player.wordRange : nil,
                                               followToken: followToken,
@@ -268,6 +270,9 @@ struct ReaderView: View {
                 }.navigationTitle("Saved text versions")
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingSnapshots = false } } }
             }
+        }
+        .sheet(item: $presentedMedia) { media in
+            ReaderMediaView(media: media)
         }
         .onAppear {
             readerVisible = true
@@ -495,6 +500,7 @@ struct ReaderView: View {
     private func loadAnnotations() {
         loadHighlights()
         do {
+            blocks = try model.blocks(articleId: id)
             images = try model.images(articleId: id)
             notes = try model.notes(articleId: id)
         }

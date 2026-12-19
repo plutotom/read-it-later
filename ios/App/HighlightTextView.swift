@@ -22,6 +22,8 @@ struct HighlightTextView: UIViewRepresentable {
     let articleID: String
     let text: String
     let images: [ArticleImage]
+    let blocks: [ReaderBlock]
+    let presentMedia: @MainActor (ReaderMedia) -> Void
     let highlights: [Highlight]
     let fontSize: Double
     let activeRange: NSRange?
@@ -140,8 +142,8 @@ struct HighlightTextView: UIViewRepresentable {
             guard let textView else { return }
             let textChanged = baseText == nil || !ReadingProgress.matchesText(parent.text, next.text)
             let fontChanged = renderedFont != font
-            let imagesChanged = parent.images != next.images
-            let styleChanged = imagesChanged || textChanged || fontChanged || renderedDarkMode != darkMode
+            let contentChanged = parent.images != next.images || parent.blocks != next.blocks
+            let styleChanged = contentChanged || textChanged || fontChanged || renderedDarkMode != darkMode
                 || parent.highlights != next.highlights
             let speechChanged = parent.activeRange != next.activeRange || parent.wordRange != next.wordRange
 
@@ -149,7 +151,7 @@ struct HighlightTextView: UIViewRepresentable {
                 contentHash = Highlight.contentHash(next.text)
                 spokenJump = nil
             }
-            if textChanged || fontChanged || imagesChanged {
+            if textChanged || fontChanged || contentChanged {
                 needsReanchor = true
                 fittedText = nil
             }
@@ -169,8 +171,8 @@ struct HighlightTextView: UIViewRepresentable {
                     attributes: [.font: font, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]
                 )
                 if let reader = textView as? ReaderTextView {
-                    if textChanged || imagesChanged { reader.setImages(next.images, text: next.text) }
-                    reader.reserveImageSpace(in: attributed)
+                    if textChanged || contentChanged { reader.setContent(next) }
+                    reader.applyFormatting(to: attributed, blocks: next.blocks, font: font)
                 }
                 for highlight in next.highlights {
                     guard let range = highlight.range(in: next.text) else { continue }
@@ -449,6 +451,7 @@ struct HighlightTextView: UIViewRepresentable {
         @objc func selectParagraph(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UITextView else { return }
             let point = gesture.location(in: view)
+            if view.hitTest(point, with: nil) is UIControl { return }
             let containerPoint = CGPoint(x: point.x - view.textContainerInset.left, y: point.y - view.textContainerInset.top)
             guard view.layoutManager.usedRect(for: view.textContainer).contains(containerPoint) else { return }
             let offset = view.layoutManager.characterIndex(for: containerPoint, in: view.textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
@@ -489,42 +492,112 @@ private final class ReaderTextView: UITextView {
 
     // Use the existing blank paragraph between blocks. Inserting attachment
     // characters would shift selection, highlights and speech UTF-16 ranges.
-    private var figures: [Int: [UIImageView]] = [:]
-    private let figureHeight: CGFloat = 270
+    private struct Accessory {
+        let view: UIButton
+        let height: CGFloat
+    }
+    private var accessories: [Int: [Accessory]] = [:]
 
-    func setImages(_ images: [ArticleImage], text: String) {
-        for group in figures.values { group.forEach { $0.removeFromSuperview() } }
-        figures.removeAll()
-        let string = text as NSString
-        for image in images {
-            let offset = image.offset
+    private func height(at offset: Int) -> CGFloat {
+        accessories[offset]?.reduce(0) { $0 + $1.height } ?? 0
+    }
+
+    func setContent(_ content: HighlightTextView) {
+        for group in accessories.values { group.forEach { $0.view.removeFromSuperview() } }
+        accessories.removeAll()
+        let string = content.text as NSString
+        let present = content.presentMedia
+        func add(_ button: UIButton, at offset: Int, height: CGFloat) {
             guard offset >= 0, offset <= string.length,
                   offset == 0 || offset == string.length ||
-                    (offset + 2 <= string.length && string.substring(with: NSRange(location: offset, length: 2)) == "\n\n"),
-                  let bitmap = UIImage(data: image.data) else { continue }
-            let view = UIImageView(image: bitmap)
-            view.contentMode = .scaleAspectFit
-            addSubview(view)
-            figures[offset, default: []].append(view)
+                    (offset + 2 <= string.length && string.substring(with: NSRange(location: offset, length: 2)) == "\n\n")
+            else { return }
+            addSubview(button)
+            accessories[offset, default: []].append(Accessory(view: button, height: height))
         }
-        textContainerInset = UIEdgeInsets(
-            top: CGFloat(figures[0]?.count ?? 0) * figureHeight, left: 0,
-            bottom: CGFloat(figures[string.length]?.count ?? 0) * figureHeight, right: 0
-        )
+        for image in content.images {
+            guard let bitmap = UIImage(data: image.data) else { continue }
+            let button = UIButton(type: .custom)
+            button.setImage(bitmap, for: .normal)
+            button.imageView?.contentMode = .scaleAspectFit
+            button.contentHorizontalAlignment = .fill
+            button.contentVerticalAlignment = .fill
+            button.accessibilityLabel = "Zoom image"
+            button.addAction(UIAction { _ in present(.image(bitmap)) }, for: .touchUpInside)
+            add(button, at: image.offset, height: 270)
+        }
+        for block in content.blocks {
+            let title: String
+            let icon: String
+            let action: UIAction
+            switch block.kind {
+            case .inlineCode: continue
+            case .code(let range):
+                guard NSMaxRange(range) <= string.length else { continue }
+                let code = string.substring(with: range)
+                title = "Copy code"
+                icon = "doc.on.doc"
+                action = UIAction { event in
+                    UIPasteboard.general.string = code
+                    (event.sender as? UIButton)?.configuration?.title = "Copied"
+                }
+            case .table(let rows):
+                title = "View table"
+                icon = "tablecells"
+                action = UIAction { _ in present(.table(rows)) }
+            case .video(let url):
+                title = "Play video · Online"
+                icon = "play.rectangle"
+                action = UIAction { _ in present(.stream(url, audio: false)) }
+            case .audio(let url):
+                title = "Play audio · Online"
+                icon = "waveform"
+                action = UIAction { _ in present(.stream(url, audio: true)) }
+            case .embed(let url):
+                title = "Open player · " + (url.host ?? "Online")
+                icon = "play.circle"
+                action = UIAction { _ in present(.embed(url)) }
+            }
+            var config = UIButton.Configuration.tinted()
+            config.title = title
+            config.image = UIImage(systemName: icon)
+            config.imagePadding = 8
+            add(UIButton(configuration: config, primaryAction: action), at: block.offset, height: 64)
+        }
+        textContainerInset = UIEdgeInsets(top: height(at: 0), left: 0, bottom: height(at: string.length), right: 0)
     }
 
-    func reserveImageSpace(in text: NSMutableAttributedString) {
-        for (offset, group) in figures where offset > 0 && offset + 1 < text.length {
+    func applyFormatting(to text: NSMutableAttributedString, blocks: [ReaderBlock], font: UIFont) {
+        for offset in accessories.keys where offset > 0 && offset + 1 < text.length {
             let style = NSMutableParagraphStyle()
-            style.minimumLineHeight = CGFloat(group.count) * figureHeight
+            style.minimumLineHeight = height(at: offset)
             text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: offset + 1, length: 1))
         }
+        let mono = UIFont.monospacedSystemFont(ofSize: font.pointSize * 0.85, weight: .regular)
+        for block in blocks {
+            switch block.kind {
+            case .code(let range), .inlineCode(let range):
+                guard NSMaxRange(range) <= text.length else { continue }
+                text.addAttributes([.font: mono, .backgroundColor: UIColor.secondarySystemBackground], range: range)
+                if case .code = block.kind {
+                    for match in Self.tokens?.matches(in: text.string, range: range) ?? [] {
+                        let color: UIColor = match.range(at: 1).location != NSNotFound ? .systemGreen : .systemPurple
+                        text.addAttribute(.foregroundColor, value: color, range: match.range)
+                    }
+                }
+            default: break
+            }
+        }
     }
 
-    private func layoutImages() {
-        guard !figures.isEmpty, bounds.width > 0 else { return }
+    private static let tokens = try? NSRegularExpression(
+        pattern: #"(//[^\n]*|#[^\n]*)|\b(?:let|var|const|function|func|def|class|struct|enum|if|else|for|in|while|return|import|from|async|await|try|throw|true|false|null|nil)\b"#
+    )
+
+    private func layoutAccessories() {
+        guard !accessories.isEmpty, bounds.width > 0 else { return }
         layoutManager.ensureLayout(for: textContainer)
-        for (offset, group) in figures {
+        for (offset, group) in accessories {
             var top: CGFloat = 0
             if offset == textStorage.length {
                 top = textContainerInset.top + layoutManager.usedRect(for: textContainer).maxY
@@ -534,9 +607,9 @@ private final class ReaderTextView: UITextView {
                 guard glyph < layoutManager.numberOfGlyphs else { continue }
                 top = textContainerInset.top + layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
             }
-            for view in group {
-                view.frame = CGRect(x: 0, y: top + 8, width: bounds.width, height: figureHeight - 16)
-                top += figureHeight
+            for item in group {
+                item.view.frame = CGRect(x: 0, y: top + 8, width: bounds.width, height: item.height - 16)
+                top += item.height
             }
         }
     }
@@ -548,7 +621,7 @@ private final class ReaderTextView: UITextView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layoutImages()
+        layoutAccessories()
         onLayout?()
     }
 

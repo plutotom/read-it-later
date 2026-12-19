@@ -13,9 +13,23 @@ public struct ArticleImage: Equatable, Sendable {
     public let data: Data
 }
 
+public struct ReaderBlock: Codable, Equatable, Sendable {
+    public enum Kind: Codable, Equatable, Sendable {
+        case code(NSRange)
+        case inlineCode(NSRange)
+        case table([[String]])
+        case video(URL)
+        case audio(URL)
+        case embed(URL)
+    }
+    public let offset: Int
+    public let kind: Kind
+}
+
 public struct ExtractedArticle: Sendable {
     public let title: String
     public let text: String
+    public let blocks: [ReaderBlock]
     var sources: [ImageSource] = []
     public internal(set) var images: [ArticleImage] = []
 }
@@ -24,7 +38,7 @@ public struct ExtractedArticle: Sendable {
 public enum Extractor {
     public static func parse(html: String, baseURL: URL? = nil) throws -> ExtractedArticle {
         let doc = try SwiftSoup.parse(html)
-        try doc.select("script, style, nav, header, footer, aside, form, iframe, noscript, svg").remove()
+        try doc.select("script, style, nav, header, footer, aside, form, noscript, svg").remove()
         let root = try doc.select("article").first() ?? doc.select("main").first() ?? doc.body()
         guard let root else { throw LibraryError.noContent }
         let visitor = ArticleTextVisitor(baseURL: baseURL)
@@ -32,7 +46,7 @@ public enum Extractor {
         let text = visitor.finish()
         guard text.count >= 80 else { throw LibraryError.noContent }
         let title = try doc.title()
-        return ExtractedArticle(title: title.isEmpty ? String(text.prefix(70)) : title, text: text, sources: visitor.sources)
+        return ExtractedArticle(title: title.isEmpty ? String(text.prefix(70)) : title, text: text, blocks: visitor.blocks, sources: visitor.sources)
     }
 }
 
@@ -47,6 +61,35 @@ private final class ArticleTextVisitor: NodeVisitor {
     private(set) var sources: [ImageSource] = []
 
     init(baseURL: URL?) { self.baseURL = baseURL }
+
+    private(set) var blocks: [ReaderBlock] = []
+    private var preStart = 0
+    private var tableDepth = 0
+    private var inlineStart: Int?
+    private var inlineRanges: [NSRange] = []
+    private var iframeDepth = 0
+
+    private func collectMedia(_ element: Element) throws {
+        guard blocks.count < 256 else { return }
+        let tag = element.tagName()
+        let candidates = [element] + (try element.select("source").array())
+        for candidate in candidates {
+            let value = try candidate.attr("src").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty, let resolved = URL(string: value, relativeTo: baseURL)?.absoluteURL,
+                  resolved.scheme == "https", let url = try? ArticleURL.parse(resolved.absoluteString) else { continue }
+            let kind: ReaderBlock.Kind
+            if tag == "iframe" {
+                let hosts = ["youtube.com", "www.youtube.com", "www.youtube-nocookie.com", "player.vimeo.com",
+                             "open.spotify.com", "w.soundcloud.com", "embed.podcasts.apple.com"]
+                guard hosts.contains(url.host ?? "") else { return }
+                kind = .embed(url)
+            } else {
+                kind = tag == "audio" ? .audio(url) : .video(url)
+            }
+            blocks.append(ReaderBlock(offset: length, kind: kind))
+            break
+        }
+    }
 
     private func collectImage(_ element: Element) throws {
         guard sources.count < 12 else { return }
@@ -63,6 +106,12 @@ private final class ArticleTextVisitor: NodeVisitor {
     }
 
     func head(_ node: Node, _ depth: Int) throws {
+        if let frame = node as? Element, frame.tagName() == "iframe" {
+            if iframeDepth == 0 { try collectMedia(frame) }
+            iframeDepth += 1
+            return
+        }
+        guard iframeDepth == 0 else { return }
         if let text = node as? TextNode {
             fragments.append(text.getWholeText())
         } else if let element = node as? Element {
@@ -72,14 +121,47 @@ private final class ArticleTextVisitor: NodeVisitor {
                 return
             }
             if element.isBlock() || element.tagName() == "br" { flush() }
-            if element.tagName() == "pre" { preformattedDepth += 1 }
+            switch element.tagName() {
+            case "pre":
+                preStart = length
+                preformattedDepth += 1
+            case "code" where preformattedDepth == 0:
+                inlineStart = fragments.count
+            case "table":
+                tableDepth += 1
+                if tableDepth == 1, blocks.count < 256 {
+                    let rows = try element.select("tr").array()
+                    guard rows.count <= 200 else { return }
+                    let cells = try rows.map { row in
+                        try row.children().array().filter { ["th", "td"].contains($0.tagName()) }.map { try $0.text() }
+                    }.filter { !$0.isEmpty }
+                    if !cells.isEmpty, cells.allSatisfy({ $0.count <= 24 }) {
+                        blocks.append(ReaderBlock(offset: length, kind: .table(cells)))
+                    }
+                }
+            case "audio", "video": try collectMedia(element)
+            default: break
+            }
         }
     }
 
     func tail(_ node: Node, _ depth: Int) throws {
         guard let element = node as? Element else { return }
+        if element.tagName() == "iframe" { iframeDepth -= 1; return }
+        guard iframeDepth == 0 else { return }
+        if element.tagName() == "code", let start = inlineStart, start < fragments.count {
+            inlineRanges.append(NSRange(location: start, length: fragments.count - start))
+            inlineStart = nil
+        }
         if element.isBlock() { flush() }
-        if element.tagName() == "pre" { preformattedDepth -= 1 }
+        if element.tagName() == "table" { tableDepth -= 1 }
+        if element.tagName() == "pre" {
+            preformattedDepth -= 1
+            let start = preStart == 0 ? 0 : preStart + 2
+            if length > start, blocks.count < 256 {
+                blocks.append(ReaderBlock(offset: preStart, kind: .code(NSRange(location: start, length: length - start))))
+            }
+        }
     }
 
     func finish() -> String {
@@ -93,9 +175,25 @@ private final class ArticleTextVisitor: NodeVisitor {
             ? raw.trimmingCharacters(in: .whitespacesAndNewlines)
             : raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if !text.isEmpty {
-            length += (paragraphs.isEmpty ? 0 : 2) + text.utf16.count
+            let start = length + (paragraphs.isEmpty ? 0 : 2)
+            var cursor = 0, inlineSearchOffset = 0
+            let string = text as NSString
+            for span in inlineRanges where blocks.count < 256 {
+                let prefix = fragments[cursor..<span.location].joined().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                let code = fragments[span.location..<NSMaxRange(span)].joined().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                cursor = NSMaxRange(span)
+                let from = min(string.length, prefix.utf16.count + inlineSearchOffset)
+                let range = string.range(of: code, options: .literal, range: NSRange(location: from, length: string.length - from))
+                if range.location != NSNotFound, range.length > 0 {
+                    inlineSearchOffset = NSMaxRange(range)
+                    blocks.append(ReaderBlock(offset: length, kind: .inlineCode(NSRange(location: start + range.location, length: range.length))))
+                }
+            }
+            length = start + text.utf16.count
             paragraphs.append(text)
         }
+        inlineRanges.removeAll()
+        inlineStart = nil
         fragments.removeAll(keepingCapacity: true)
     }
 }

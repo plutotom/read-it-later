@@ -172,7 +172,7 @@ private struct AccountReader: View {
         do {
             let result = try await ArticleDownloader.download(url: url)
             guard generation == downloadGeneration else { return }
-            try library.saveContent(id: article.id, title: result.title, text: result.text, images: result.images)
+            try library.saveContent(id: article.id, title: result.title, text: result.text, images: result.images, blocks: result.blocks)
             scheduleSync()
         } catch {
             guard generation == downloadGeneration else { return }
@@ -285,6 +285,10 @@ private struct AccountReader: View {
 
     func notes(articleId: String) throws -> [LibraryNote] {
         try library?.notes(articleId: articleId) ?? []
+    }
+
+    func blocks(articleId: String) throws -> [ReaderBlock] {
+        try library?.blocks(articleId: articleId) ?? []
     }
 
     func images(articleId: String) throws -> [ArticleImage] {

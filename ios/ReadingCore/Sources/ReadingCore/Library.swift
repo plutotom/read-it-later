@@ -110,6 +110,17 @@ public enum ArticleURL {
                 BEGIN DELETE FROM articleImage WHERE articleId = OLD.id; END
                 """)
         }
+        migrator.registerMigration("reader-blocks") { db in
+            try db.create(table: "readerBlocks") { t in
+                t.column("articleId", .text).primaryKey().references("article", onDelete: .cascade)
+                t.column("payload", .blob).notNull()
+            }
+            try db.execute(sql: """
+                CREATE TRIGGER discardReaderBlocks AFTER UPDATE OF text ON article
+                WHEN OLD.text != NEW.text
+                BEGIN DELETE FROM readerBlocks WHERE articleId = OLD.id; END
+                """)
+        }
         try migrator.migrate(database)
         annotationSyncEnabled = try database.read { try Bool.fetchOne($0, sql: "SELECT annotationsEnabled FROM native_sync_state WHERE singleton = 1") ?? false }
         if syncEnabled { try enableSync() }
@@ -159,11 +170,23 @@ public enum ArticleURL {
         }
     }
 
-    public func saveContent(id: String, title: String, text: String, images: [ArticleImage] = []) throws {
+    public func blocks(articleId: String) throws -> [ReaderBlock] {
+        try database.read { db in
+            guard let data = try Data.fetchOne(db, sql: "SELECT payload FROM readerBlocks WHERE articleId = ?", arguments: [articleId]) else { return [] }
+            return try JSONDecoder().decode([ReaderBlock].self, from: data)
+        }
+    }
+
+    public func saveContent(id: String, title: String, text: String, images: [ArticleImage] = [], blocks: [ReaderBlock] = []) throws {
         try database.write { db in
             guard let old = try Article.fetchOne(db, key: id) else { return }
             if old.text != text { try retainText(old, in: db) }
             try db.execute(sql: "UPDATE article SET title = ?, text = ?, error = NULL, downloadSuppressed = 0 WHERE id = ?", arguments: [title, text, id])
+            try db.execute(sql: "DELETE FROM readerBlocks WHERE articleId = ?", arguments: [id])
+            if !blocks.isEmpty {
+                let payload = try JSONEncoder().encode(blocks)
+                try db.execute(sql: "INSERT INTO readerBlocks VALUES (?, ?)", arguments: [id, payload])
+            }
             if !images.isEmpty {
                 try db.execute(sql: "DELETE FROM articleImage WHERE articleId = ?", arguments: [id])
                 for image in images {
