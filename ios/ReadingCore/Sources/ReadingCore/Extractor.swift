@@ -38,7 +38,15 @@ public struct ExtractedArticle: Sendable {
 public enum Extractor {
     public static func parse(html: String, baseURL: URL? = nil) throws -> ExtractedArticle {
         let doc = try SwiftSoup.parse(html)
-        try doc.select("script, style, nav, header, footer, aside, form, noscript, svg").remove()
+        try doc.select("script, style, nav, header, footer, form, noscript, svg").remove()
+        for button in try doc.select("button").array() {
+            let label = try button.text().lowercased()
+            if ["copy", "copy code", "copy to clipboard"].contains(label) { try button.remove() }
+        }
+        // Some tutorials put worked examples in asides. Keep asides with data tables.
+        for aside in try doc.select("aside").array() {
+            if try aside.select("table th").isEmpty() { try aside.remove() }
+        }
         let root = try doc.select("article").first() ?? doc.select("main").first() ?? doc.body()
         guard let root else { throw LibraryError.noContent }
         let visitor = ArticleTextVisitor(baseURL: baseURL)
@@ -67,27 +75,35 @@ private final class ArticleTextVisitor: NodeVisitor {
     private var tableDepth = 0
     private var inlineStart: Int?
     private var inlineRanges: [NSRange] = []
-    private var iframeDepth = 0
+    private var mediaDepth = 0
 
     private func collectMedia(_ element: Element) throws {
         guard blocks.count < 256 else { return }
         let tag = element.tagName()
         let candidates = [element] + (try element.select("source").array())
+        var fallback: URL?
         for candidate in candidates {
             let value = try candidate.attr("src").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty, let resolved = URL(string: value, relativeTo: baseURL)?.absoluteURL,
                   resolved.scheme == "https", let url = try? ArticleURL.parse(resolved.absoluteString) else { continue }
-            let kind: ReaderBlock.Kind
             if tag == "iframe" {
                 let hosts = ["youtube.com", "www.youtube.com", "www.youtube-nocookie.com", "player.vimeo.com",
                              "open.spotify.com", "w.soundcloud.com", "embed.podcasts.apple.com"]
                 guard hosts.contains(url.host ?? "") else { return }
-                kind = .embed(url)
+                blocks.append(ReaderBlock(offset: length, kind: .embed(url)))
+                return
             } else {
-                kind = tag == "audio" ? .audio(url) : .video(url)
+                // Publishers often list Ogg/WebM before their Apple-compatible source.
+                if ["ogg", "oga", "ogv", "webm"].contains(url.pathExtension.lowercased()) {
+                    if fallback == nil { fallback = url }
+                    continue
+                }
+                fallback = url
+                break
             }
-            blocks.append(ReaderBlock(offset: length, kind: kind))
-            break
+        }
+        if let url = fallback {
+            blocks.append(ReaderBlock(offset: length, kind: tag == "audio" ? .audio(url) : .video(url)))
         }
     }
 
@@ -106,12 +122,12 @@ private final class ArticleTextVisitor: NodeVisitor {
     }
 
     func head(_ node: Node, _ depth: Int) throws {
-        if let frame = node as? Element, frame.tagName() == "iframe" {
-            if iframeDepth == 0 { try collectMedia(frame) }
-            iframeDepth += 1
+        if let frame = node as? Element, ["iframe", "video", "audio"].contains(frame.tagName()) {
+            if mediaDepth == 0 { try collectMedia(frame) }
+            mediaDepth += 1
             return
         }
-        guard iframeDepth == 0 else { return }
+        guard mediaDepth == 0 else { return }
         if let text = node as? TextNode {
             fragments.append(text.getWholeText())
         } else if let element = node as? Element {
@@ -139,7 +155,6 @@ private final class ArticleTextVisitor: NodeVisitor {
                         blocks.append(ReaderBlock(offset: length, kind: .table(cells)))
                     }
                 }
-            case "audio", "video": try collectMedia(element)
             default: break
             }
         }
@@ -147,8 +162,8 @@ private final class ArticleTextVisitor: NodeVisitor {
 
     func tail(_ node: Node, _ depth: Int) throws {
         guard let element = node as? Element else { return }
-        if element.tagName() == "iframe" { iframeDepth -= 1; return }
-        guard iframeDepth == 0 else { return }
+        if ["iframe", "video", "audio"].contains(element.tagName()) { mediaDepth -= 1; return }
+        guard mediaDepth == 0 else { return }
         if element.tagName() == "code", let start = inlineStart, start < fragments.count {
             inlineRanges.append(NSRange(location: start, length: fragments.count - start))
             inlineStart = nil

@@ -93,6 +93,18 @@ below). Do not spend GitHub Actions macOS minutes when that machine is available
 Xcode → Settings → Accounts must be signed into team `3CVY7K9AJ6` or export fails
 with “App Store Connect access is required.”
 
+### Local tests and checked archive
+
+From a clean checkout on the maintainer Mac, choose an installed iPhone simulator and confirm the next free build number in App Store Connect for the marketing version in `ios/project.yml`. Use a build number higher than previous uploads. Run from the repository root with those two values.
+
+```sh
+ios/prepare-testflight.sh "$SIMULATOR_UDID" "$BUILD_NUMBER"
+```
+
+The script runs ReadingCore tests, generates the project, runs the simulator suite, archives the app and Share Extension, verifies their identities and versions, and runs the local TestFlight helper's signing check. It prints the temporary output directory and archive path. Open `ReaderTests.xcresult` for the offline media screenshots. The script leaves uploading to a separate step.
+
+For an explicitly requested internal upload, use `~/.local/bin/apple-testflight-local upload "$ARCHIVE_PATH"` with that exact checked archive. Confirm processing in App Store Connect and report the version, build, commit and any warnings. Avoid repeating an upload while Apple is processing it.
+
 ### Automated upload (GitHub Actions)
 
 `.github/workflows/testflight.yml` archives on an `xcode-27` runner and uploads with

@@ -88,6 +88,20 @@ private struct AccountReader: View {
                 if try testLibrary.articles().isEmpty {
                     let sample = try testLibrary.saveURL("https://example.com/offline")
                     try testLibrary.saveContent(id: sample.id, title: "An offline test article", text: "This text is already stored on this device. Read it without a network connection, add a note, and mark it read. This fixture belongs only to the UI test process.\n\nTap this second paragraph to start the silent listening preview from here. The player can prepare this section without waiting for the whole article.\n\nA final paragraph lets us test jumping, scrubbing, and moving between sections while keeping the original text intact.")
+                    if ProcessInfo.processInfo.arguments.contains("--ui-testing-reader-media") {
+                        let content = try Extractor.parse(html: """
+                        <article>
+                        <p>Here is a small example of a calculation you can copy and run offline.</p>
+                        <button>Copy</button><pre>let total = 6 * 7</pre>
+                        <table><tr><th>Calculation</th><th>Result</th></tr><tr><td>6 × 7</td><td>42</td></tr></table>
+                        <video src="https://example.org/video.mp4">Unsupported video</video>
+                        <audio src="https://example.org/audio.mp3">Unsupported audio</audio>
+                        <p>These controls should never start playback automatically.</p>
+                        </article>
+                        """)
+                        try testLibrary.saveContent(id: sample.id, title: "Reader media sample",
+                                                    text: content.text, blocks: content.blocks)
+                    }
                     if ProcessInfo.processInfo.arguments.contains("--ui-testing-long-article") {
                         let paragraphs = (1...20).map { "Passage \($0). " + String(repeating: "Synthetic reader text keeps the spoken passage far from the current viewport. ", count: 4) }
                         try testLibrary.saveContent(id: sample.id, title: "An offline test article", text: paragraphs.joined(separator: "\n\n"))

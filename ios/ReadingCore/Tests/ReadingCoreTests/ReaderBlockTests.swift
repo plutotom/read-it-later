@@ -39,6 +39,36 @@ final class ReaderBlockTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([ReaderBlock].self, from: encoded), article.blocks)
     }
 
+    func testPublisherControlsAndMediaAlternatives() throws {
+        let html = """
+        <article><p>Use the following sample to compare these results with the figures in the table below.</p>
+        <button class="copybutton">Copy</button><pre>let count = 2</pre>
+        <aside>Unrelated promotion</aside>
+        <aside><table><tr><th>Count</th></tr><tr><td>2</td></tr></table></aside>
+        <audio><source src="sound.ogg"><source src="sound.mp3">Unsupported audio</audio>
+        <video><source src="clip.webm"><source src="clip.mp4">Unsupported video</video>
+        <p>After both players.</p></article>
+        """
+        let result = try Extractor.parse(html: html, baseURL: URL(string: "https://example.org/story"))
+        XCTAssertEqual(result.text, """
+        Use the following sample to compare these results with the figures in the table below.
+
+        let count = 2
+
+        Count
+
+        2
+
+        After both players.
+        """)
+        XCTAssertEqual(result.blocks.map(\.kind), [
+            .code((result.text as NSString).range(of: "let count = 2")),
+            .table([["Count"], ["2"]]),
+            .audio(try XCTUnwrap(URL(string: "https://example.org/sound.mp3"))),
+            .video(try XCTUnwrap(URL(string: "https://example.org/clip.mp4")))
+        ])
+    }
+
     @MainActor func testCleanup() async throws {
         let library = try Library()
         let id = try library.saveURL("https://example.org/post").id

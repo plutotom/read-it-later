@@ -562,7 +562,9 @@ private final class ReaderTextView: UITextView {
             config.title = title
             config.image = UIImage(systemName: icon)
             config.imagePadding = 8
-            add(UIButton(configuration: config, primaryAction: action), at: block.offset, height: 64)
+            let button = UIButton(configuration: config)
+            button.addAction(action, for: .touchUpInside)
+            add(button, at: block.offset, height: 64)
         }
         textContainerInset = UIEdgeInsets(top: height(at: 0), left: 0, bottom: height(at: string.length), right: 0)
     }

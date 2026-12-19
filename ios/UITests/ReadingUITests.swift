@@ -1,6 +1,39 @@
 import XCTest
 
 final class ReadingUITests: XCTestCase {
+    @MainActor func testOfflineReaderMedia() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-ui-test-library", "--ui-testing-reader-media"]
+        app.launch()
+        let sample = app.staticTexts["Reader media sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 15))
+        sample.tap()
+        XCTAssertTrue(app.textViews["articleText"].waitForExistence(timeout: 10))
+
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        capture("Offline code and table")
+        let copy = app.buttons["Copy code"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
+        let table = app.buttons["View table"]
+        if !table.isHittable { app.swipeUp() }
+        table.tap()
+        XCTAssertTrue(app.staticTexts["6 × 7"].waitForExistence(timeout: 5))
+        capture("Table detail")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.textViews["articleText"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["Play video · Online"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Play audio · Online"].exists)
+        capture("Media controls")
+    }
+
     @MainActor func testLiveLibrarySyncWithBackendOutageAndRestart() throws {
         guard ProcessInfo.processInfo.environment["NATIVE_SYNC_LIVE_TEST"] == "1" else { throw XCTSkip("Requires isolated sync backend/proxy fixtures on ports 4115–4117") }
         try setFixtureBackendOffline(false)
