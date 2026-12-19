@@ -25,6 +25,7 @@ struct ReaderView: View {
     @State private var editingNoteID: String?
     @State private var notes: [LibraryNote] = []
     @State private var noteError: String?
+    @State private var images: [ArticleImage] = []
     @State private var highlights: [Highlight] = []
     @State private var showingHighlights = false
     @State private var highlightError: String?
@@ -79,7 +80,7 @@ struct ReaderView: View {
                             Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
                         }
                         if article.isDownloaded {
-                            HighlightTextView(articleID: id, text: article.text, highlights: highlights, fontSize: readerSize,
+                            HighlightTextView(articleID: id, text: article.text, images: images, highlights: highlights, fontSize: readerSize,
                                               activeRange: textMatches ? player.currentChunk?.range : nil,
                                               wordRange: textMatches ? player.wordRange : nil,
                                               followToken: followToken,
@@ -493,7 +494,10 @@ struct ReaderView: View {
 
     private func loadAnnotations() {
         loadHighlights()
-        do { notes = try model.notes(articleId: id) }
+        do {
+            images = try model.images(articleId: id)
+            notes = try model.notes(articleId: id)
+        }
         catch { model.error = error.localizedDescription }
     }
 

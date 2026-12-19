@@ -127,7 +127,7 @@ struct LibraryView: View {
         .sheet(isPresented: $adding, onDismiss: showSavedFeedback) {
             SaveArticleSheet(model: model) { article, wasAlreadySaved in
                 pendingSavedFeedback = SavedArticleFeedback(articleID: article.id, wasAlreadySaved: wasAlreadySaved)
-                Task { await model.download(article) }
+                Task { await model.download(article, refreshContent: wasAlreadySaved) }
             }
         }
         .sheet(isPresented: $settings) {

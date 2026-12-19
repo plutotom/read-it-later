@@ -42,9 +42,13 @@ The player can use the same authenticated Google listening API as the web. Accou
 - Persistent audio cache: configurable on-device limit (200 MB by default), 28-day inactivity cleanup, and durable private backend reuse. Silent mode remains available for testing.
 - Core tests and macOS CI build of the app and extension.
 
+## Offline reader images
+
+Saving an article on iOS also downloads up to 12 HTTPS images alongside its text. Re-share the same link to refresh an older download. Images stay on that device and are cleared with downloaded text. Image failures leave the article readable. The reader keeps the original text offsets for highlights and narration.
+
 ## Deliberately not included
 
-Annotation sync, full HTML/images, web highlight synchronization, reading-position sync,
+Annotation sync, full HTML rendering, image sync, web highlight synchronization, reading-position sync,
 folders, PDFs, widgets, background download guarantees, and JSON re-import. Text extraction is a
 simple heuristic, not Mozilla Readability, and may retain boilerplate or fail on
 JavaScript-heavy/login-required pages. HTTP sites may be blocked by App Transport

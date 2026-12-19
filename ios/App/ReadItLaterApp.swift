@@ -163,8 +163,8 @@ private struct AccountReader: View {
         } catch { self.error = error.localizedDescription; return nil }
     }
 
-    func download(_ article: Article) async {
-        guard let library, !removingDownloads, !article.isDownloaded || article.error != nil,
+    func download(_ article: Article, refreshContent: Bool = false) async {
+        guard let library, !removingDownloads, refreshContent || !article.isDownloaded || article.error != nil,
               !downloading.contains(article.id), let url = URL(string: article.url) else { return }
         downloading.insert(article.id)
         let generation = downloadGeneration
@@ -172,7 +172,7 @@ private struct AccountReader: View {
         do {
             let result = try await ArticleDownloader.download(url: url)
             guard generation == downloadGeneration else { return }
-            try library.saveContent(id: article.id, title: result.title, text: result.text)
+            try library.saveContent(id: article.id, title: result.title, text: result.text, images: result.images)
             scheduleSync()
         } catch {
             guard generation == downloadGeneration else { return }
@@ -187,7 +187,7 @@ private struct AccountReader: View {
         // Re-sharing is an explicit retry; ordinary resumes still leave failed/suppressed downloads alone.
         for article in articles where importedIDs.contains(article.id) || (!article.isDownloaded && article.error == nil && !article.downloadSuppressed) {
             if Task.isCancelled || generation != downloadGeneration { break }
-            await download(article)
+            await download(article, refreshContent: importedIDs.contains(article.id))
         }
         await synchronize()
     }
@@ -285,6 +285,10 @@ private struct AccountReader: View {
 
     func notes(articleId: String) throws -> [LibraryNote] {
         try library?.notes(articleId: articleId) ?? []
+    }
+
+    func images(articleId: String) throws -> [ArticleImage] {
+        try library?.images(articleId: articleId) ?? []
     }
 
     func highlights(articleId: String) throws -> [Highlight] {

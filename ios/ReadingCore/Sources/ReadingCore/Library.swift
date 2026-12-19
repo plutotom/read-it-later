@@ -97,6 +97,19 @@ public enum ArticleURL {
         Self.registerNativeLibraryMigration(&migrator)
         Self.registerNativeAnnotationMigration(&migrator)
         Self.registerReadingPositionMigration(&migrator)
+        migrator.registerMigration("article-images") { db in
+            try db.create(table: "articleImage") { t in
+                t.column("articleId", .text).notNull().indexed().references("article", onDelete: .cascade)
+                t.column("offset", .integer).notNull()
+                t.column("data", .blob).notNull()
+            }
+            // Sync and snapshot restores may also replace the text underneath the images.
+            try db.execute(sql: """
+                CREATE TRIGGER discardArticleImages AFTER UPDATE OF text ON article
+                WHEN OLD.text != NEW.text
+                BEGIN DELETE FROM articleImage WHERE articleId = OLD.id; END
+                """)
+        }
         try migrator.migrate(database)
         annotationSyncEnabled = try database.read { try Bool.fetchOne($0, sql: "SELECT annotationsEnabled FROM native_sync_state WHERE singleton = 1") ?? false }
         if syncEnabled { try enableSync() }
@@ -139,11 +152,25 @@ public enum ArticleURL {
         if let firstError { throw firstError }
     }
 
-    public func saveContent(id: String, title: String, text: String) throws {
+    public func images(articleId: String) throws -> [ArticleImage] {
+        try database.read { db in
+            try Row.fetchAll(db, sql: "SELECT offset, data FROM articleImage WHERE articleId = ? ORDER BY rowid", arguments: [articleId])
+                .map { ArticleImage(offset: $0["offset"], data: $0["data"]) }
+        }
+    }
+
+    public func saveContent(id: String, title: String, text: String, images: [ArticleImage] = []) throws {
         try database.write { db in
             guard let old = try Article.fetchOne(db, key: id) else { return }
             if old.text != text { try retainText(old, in: db) }
             try db.execute(sql: "UPDATE article SET title = ?, text = ?, error = NULL, downloadSuppressed = 0 WHERE id = ?", arguments: [title, text, id])
+            if !images.isEmpty {
+                try db.execute(sql: "DELETE FROM articleImage WHERE articleId = ?", arguments: [id])
+                for image in images {
+                    try db.execute(sql: "INSERT INTO articleImage (articleId, offset, data) VALUES (?, ?, ?)",
+                                   arguments: [id, image.offset, image.data])
+                }
+            }
             if syncEnabled, let article = try Article.fetchOne(db, key: id) { try enqueueCreate(article, in: db) }
         }
         // Report after committing, so an oversized download never rolls back the local article.

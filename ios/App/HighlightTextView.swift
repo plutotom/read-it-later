@@ -21,6 +21,7 @@ extension HighlightColor {
 struct HighlightTextView: UIViewRepresentable {
     let articleID: String
     let text: String
+    let images: [ArticleImage]
     let highlights: [Highlight]
     let fontSize: Double
     let activeRange: NSRange?
@@ -139,7 +140,8 @@ struct HighlightTextView: UIViewRepresentable {
             guard let textView else { return }
             let textChanged = baseText == nil || !ReadingProgress.matchesText(parent.text, next.text)
             let fontChanged = renderedFont != font
-            let styleChanged = textChanged || fontChanged || renderedDarkMode != darkMode
+            let imagesChanged = parent.images != next.images
+            let styleChanged = imagesChanged || textChanged || fontChanged || renderedDarkMode != darkMode
                 || parent.highlights != next.highlights
             let speechChanged = parent.activeRange != next.activeRange || parent.wordRange != next.wordRange
 
@@ -147,7 +149,7 @@ struct HighlightTextView: UIViewRepresentable {
                 contentHash = Highlight.contentHash(next.text)
                 spokenJump = nil
             }
-            if textChanged || fontChanged {
+            if textChanged || fontChanged || imagesChanged {
                 needsReanchor = true
                 fittedText = nil
             }
@@ -166,6 +168,10 @@ struct HighlightTextView: UIViewRepresentable {
                     string: next.text,
                     attributes: [.font: font, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]
                 )
+                if let reader = textView as? ReaderTextView {
+                    if textChanged || imagesChanged { reader.setImages(next.images, text: next.text) }
+                    reader.reserveImageSpace(in: attributed)
+                }
                 for highlight in next.highlights {
                     guard let range = highlight.range(in: next.text) else { continue }
                     attributed.addAttribute(
@@ -481,6 +487,60 @@ struct HighlightTextView: UIViewRepresentable {
 private final class ReaderTextView: UITextView {
     var onLayout: (() -> Void)?
 
+    // Use the existing blank paragraph between blocks. Inserting attachment
+    // characters would shift selection, highlights and speech UTF-16 ranges.
+    private var figures: [Int: [UIImageView]] = [:]
+    private let figureHeight: CGFloat = 270
+
+    func setImages(_ images: [ArticleImage], text: String) {
+        for group in figures.values { group.forEach { $0.removeFromSuperview() } }
+        figures.removeAll()
+        let string = text as NSString
+        for image in images {
+            let offset = image.offset
+            guard offset >= 0, offset <= string.length,
+                  offset == 0 || offset == string.length ||
+                    (offset + 2 <= string.length && string.substring(with: NSRange(location: offset, length: 2)) == "\n\n"),
+                  let bitmap = UIImage(data: image.data) else { continue }
+            let view = UIImageView(image: bitmap)
+            view.contentMode = .scaleAspectFit
+            addSubview(view)
+            figures[offset, default: []].append(view)
+        }
+        textContainerInset = UIEdgeInsets(
+            top: CGFloat(figures[0]?.count ?? 0) * figureHeight, left: 0,
+            bottom: CGFloat(figures[string.length]?.count ?? 0) * figureHeight, right: 0
+        )
+    }
+
+    func reserveImageSpace(in text: NSMutableAttributedString) {
+        for (offset, group) in figures where offset > 0 && offset + 1 < text.length {
+            let style = NSMutableParagraphStyle()
+            style.minimumLineHeight = CGFloat(group.count) * figureHeight
+            text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: offset + 1, length: 1))
+        }
+    }
+
+    private func layoutImages() {
+        guard !figures.isEmpty, bounds.width > 0 else { return }
+        layoutManager.ensureLayout(for: textContainer)
+        for (offset, group) in figures {
+            var top: CGFloat = 0
+            if offset == textStorage.length {
+                top = textContainerInset.top + layoutManager.usedRect(for: textContainer).maxY
+            } else if offset > 0 {
+                guard offset + 1 < textStorage.length else { continue }
+                let glyph = layoutManager.glyphIndexForCharacter(at: offset + 1)
+                guard glyph < layoutManager.numberOfGlyphs else { continue }
+                top = textContainerInset.top + layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+            }
+            for view in group {
+                view.frame = CGRect(x: 0, y: top + 8, width: bounds.width, height: figureHeight - 16)
+                top += figureHeight
+            }
+        }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         onLayout?()
@@ -488,6 +548,7 @@ private final class ReaderTextView: UITextView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        layoutImages()
         onLayout?()
     }
 
