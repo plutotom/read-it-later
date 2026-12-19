@@ -458,13 +458,11 @@ final class ReadingUITests: XCTestCase {
     }
 
     @MainActor func testSilentListeningPlayerAndParagraphAction() throws {
-        let app = launchFreshApp()
-        let article = app.staticTexts["An offline test article"]
-        XCTAssertTrue(article.waitForExistence(timeout: 15))
-        article.tap()
+        // Keep enough playback after seeking to test collapsing the sheet before the article ends.
+        let app = launchLongReader()
         let text = app.textViews["articleText"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
-        text.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.04)).tap()
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0)).withOffset(CGVector(dx: 0, dy: 12)).tap()
         let play = app.menuItems["Play from paragraph"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
