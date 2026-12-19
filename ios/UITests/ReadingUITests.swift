@@ -677,8 +677,9 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 saved offline · On this iPhone"].waitForExistence(timeout: 5))
         reopen(app)
         app.staticTexts["An offline test article"].tap()
-        XCTAssertTrue(app.textViews["articleText"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Download text"].exists)
+        let reader = app.textViews["articleText"]
+        XCTAssertTrue(reader.waitForExistence(timeout: 5))
+        XCTAssertTrue((reader.value as? String)?.contains("This text is already stored on this device.") == true)
     }
 
     @MainActor func testDownloadAndReopenArticle() throws {
