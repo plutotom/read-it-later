@@ -43,7 +43,7 @@ struct HighlightTextView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = ReaderTextView(usingTextLayoutManager: false)
+        let view = ReaderTextView()
         context.coordinator.textView = view
         view.onLayout = { [weak coordinator = context.coordinator] in coordinator?.requestUpdate() }
         view.isEditable = false
@@ -497,6 +497,22 @@ private final class ReaderTextView: UITextView {
         let height: CGFloat
     }
     private var accessories: [Int: [Accessory]] = [:]
+
+    init() {
+        // Initialize the subclass through UITextView's designated initializer
+        // and keep TextKit 1 for the reader's glyph-based layout and selection.
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: .zero)
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        super.init(frame: .zero, textContainer: container)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("ReaderTextView must be created programmatically")
+    }
 
     private func height(at offset: Int) -> CGFloat {
         accessories[offset]?.reduce(0) { $0 + $1.height } ?? 0
