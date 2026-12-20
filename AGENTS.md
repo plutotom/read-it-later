@@ -132,3 +132,12 @@ in this repository. Follow this project's build, environment and release checks
 first; verify the commit, archive version and available build number. Upload
 only when requested, then verify Apple's upload and processing result. Never
 commit the private key or include it in a build.
+
+### Keep `main` synced with every iOS release
+
+Whenever an iOS build is released to TestFlight (locally or via GitHub Actions),
+**merge that release branch/commit into `main`** right away (via PR or fast-forward
+once checks pass) so `main` always reflects the latest shipped iOS code and it is
+clear which branch is most up to date. Also keep `DerivedData` outside the
+repository directory (use `/tmp/...` or Xcode's default), because GRDB's recursive
+symlink under `SourcePackages` breaks Tailwind v4's CSS scanner during `pnpm dev`.
