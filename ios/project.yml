@@ -66,6 +66,8 @@ targets:
     type: app-extension
     platform: iOS
     sources: [ShareExtension, Shared]
+    dependencies:
+      - package: ReadingCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.isaiahproctor.readitlater.share

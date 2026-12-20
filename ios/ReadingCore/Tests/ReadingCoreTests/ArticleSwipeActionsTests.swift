@@ -4,118 +4,72 @@ import XCTest
 final class ArticleSwipeActionsTests: XCTestCase {
     private func article(read: Bool = false, favorite: Bool = false, archived: Bool = false) -> Article {
         Article(
-            id: "article",
-            url: "https://example.com/story",
-            title: "Story",
-            text: "",
-            note: "",
-            isRead: read,
-            isFavorite: favorite,
-            createdAt: Date(timeIntervalSince1970: 0),
-            error: nil,
-            isArchived: archived
+            id: "article", url: "https://example.com/story", title: "Story", text: "", note: "",
+            isRead: read, isFavorite: favorite, createdAt: Date(timeIntervalSince1970: 0),
+            error: nil, isArchived: archived
         )
     }
 
-    func testEdgesSplitReadArchiveDeleteWithFullSwipeFirst() {
-        let actions = ArticleSwipeAction.all(for: article())
-        XCTAssertEqual(actions.map(\.kind), [.read, .archive, .delete])
-        XCTAssertEqual(ArticleSwipeAction.leading(for: article()).map(\.kind), [.read])
+    func testFullSwipeUsesFavoriteAndArchive() {
+        XCTAssertEqual(ArticleSwipeAction.leading(for: article()).map(\.kind), [.favorite])
         XCTAssertEqual(ArticleSwipeAction.trailing(for: article()).map(\.kind), [.archive, .delete])
-        XCTAssertEqual(ArticleSwipeAction.leading(for: article()).first?.kind, .read)
-        XCTAssertEqual(ArticleSwipeAction.trailing(for: article()).first?.kind, .archive)
-    }
-
-    func testReadToggleUpdatesLabelIconAndAccessibility() {
-        let unread = ArticleSwipeAction.read(for: article())
-        XCTAssertEqual(unread.title, "Read")
-        XCTAssertEqual(unread.systemImage, "envelope.open.fill")
-        XCTAssertEqual(unread.accessibilityLabel, "Mark as read")
-        XCTAssertEqual(unread.tint, .blue)
-
-        let read = ArticleSwipeAction.read(for: article(read: true))
-        XCTAssertEqual(read.title, "Unread")
-        XCTAssertEqual(read.systemImage, "envelope.badge.fill")
-        XCTAssertEqual(read.accessibilityLabel, "Mark as unread")
-    }
-
-    func testArchiveToggleUpdatesLabelIconAndAccessibility() {
-        let archive = ArticleSwipeAction.archive(for: article())
-        XCTAssertEqual(archive.title, "Archive")
-        XCTAssertEqual(archive.systemImage, "archivebox.fill")
-        XCTAssertEqual(archive.accessibilityLabel, "Archive")
-        XCTAssertEqual(archive.tint, .gray)
-
-        let inbox = ArticleSwipeAction.archive(for: article(archived: true))
-        XCTAssertEqual(inbox.title, "Inbox")
-        XCTAssertEqual(inbox.systemImage, "tray.fill")
-        XCTAssertEqual(inbox.accessibilityLabel, "Move to Inbox")
-    }
-
-    func testDeleteStaysDestructiveWithAccessibilityLabel() {
-        XCTAssertEqual(ArticleSwipeAction.delete.title, "Delete")
-        XCTAssertEqual(ArticleSwipeAction.delete.systemImage, "trash.fill")
-        XCTAssertEqual(ArticleSwipeAction.delete.accessibilityLabel, "Delete article")
-        XCTAssertNil(ArticleSwipeAction.delete.tint)
+        XCTAssertEqual(ArticleSwipeAction.favorite(for: article()).accessibilityLabel, "Favorite")
+        XCTAssertEqual(ArticleSwipeAction.favorite(for: article(favorite: true)).accessibilityLabel, "Remove from Favorites")
+        XCTAssertEqual(ArticleSwipeAction.archive(for: article()).accessibilityLabel, "Archive")
+        XCTAssertEqual(ArticleSwipeAction.archive(for: article(archived: true)).accessibilityLabel, "Back to Queue")
         XCTAssertTrue(ArticleSwipeAction.delete.isDestructive)
-        XCTAssertFalse(ArticleSwipeAction.read(for: article()).isDestructive)
-        XCTAssertFalse(ArticleSwipeAction.archive(for: article()).isDestructive)
     }
 
-    func testLibraryPlacesAreInboxAndArchive() {
-        var row = article()
-        XCTAssertTrue(ArticleLibraryFilter.inbox.includes(row))
-        XCTAssertFalse(ArticleLibraryFilter.archive.includes(row))
-
-        row.isRead = true
-        row.isFavorite = true
-        XCTAssertTrue(ArticleLibraryFilter.inbox.includes(row))
-        XCTAssertFalse(ArticleLibraryFilter.archive.includes(row))
-
-        row.isArchived = true
-        XCTAssertFalse(ArticleLibraryFilter.inbox.includes(row))
-        XCTAssertTrue(ArticleLibraryFilter.archive.includes(row))
+    func testFavoritesAndSearchIncludeArchivedArticlesRegardlessOfLegacyReadFlag() {
+        let queued = article(read: true, favorite: true)
+        let archived = article(favorite: true, archived: true)
+        XCTAssertTrue(ArticleLibraryFilter.queue.includes(queued))
+        XCTAssertFalse(ArticleLibraryFilter.queue.includes(archived))
+        XCTAssertTrue(ArticleLibraryFilter.favorites.includes(queued))
+        XCTAssertTrue(ArticleLibraryFilter.favorites.includes(archived))
+        XCTAssertTrue(ArticleLibraryFilter.archive.includes(archived))
+        XCTAssertTrue(ArticleLibraryFilter.search.includes(queued))
+        XCTAssertTrue(ArticleLibraryFilter.search.includes(archived))
     }
 
-    @MainActor func testFlagTogglesPersistThroughExistingLibraryMutations() throws {
-        let library = try Library()
-        let saved = try library.saveURL("https://example.com/swipe")
-        var row = try XCTUnwrap(library.articles().first)
-        XCTAssertFalse(row.isRead)
-        XCTAssertFalse(row.isFavorite)
-        XCTAssertFalse(row.isArchived)
+    @MainActor func testPositionsAndTagsSurviveArchiveUndoAndRelaunch() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let library = try Library(path: path.path)
+        let first = try library.saveURL("https://example.com/first")
+        let second = try library.saveURL("https://example.com/second")
+        let top = try library.saveURL("https://example.com/top", destination: .queueTop)
+        let reference = try library.saveURL("https://example.com/reference", destination: .archive)
+        func queue(_ library: Library) throws -> [String] {
+            ArticleQueue.inReadingOrder(try library.articles().filter { !$0.isArchived }).map(\.id)
+        }
+        XCTAssertEqual(try queue(library), [top.id, first.id, second.id])
+        XCTAssertTrue(reference.isArchived)
+        XCTAssertEqual(try library.saveURL(first.url, destination: .queueTop).id, first.id)
+        XCTAssertEqual(try queue(library), [top.id, first.id, second.id])
 
-        try library.toggleRead(id: saved.id)
-        row = try XCTUnwrap(library.articles().first)
-        XCTAssertTrue(row.isRead)
-        XCTAssertEqual(ArticleSwipeAction.read(for: row).title, "Unread")
-        XCTAssertTrue(ArticleLibraryFilter.inbox.includes(row))
-
-        try library.toggleRead(id: saved.id)
-        row = try XCTUnwrap(library.articles().first)
-        XCTAssertFalse(row.isRead)
-        XCTAssertEqual(ArticleSwipeAction.read(for: row).title, "Read")
-
-        try library.toggleFavorite(id: saved.id)
-        row = try XCTUnwrap(library.articles().first)
+        try library.moveInQueue(id: second.id, toTop: true)
+        try library.moveInQueue(id: top.id, toTop: false)
+        try library.setTags(id: second.id, tags: [" Design ", "", "design", "SwiftUI"])
+        try library.toggleFavorite(id: second.id)
+        try library.setArchived(id: second.id, archived: true)
+        XCTAssertEqual(try queue(library), [first.id, top.id])
+        try library.setArchived(id: second.id, archived: false, keepQueuePosition: true)
+        XCTAssertEqual(try queue(library), [second.id, first.id, top.id])
+        try library.setArchived(id: second.id, archived: true)
+        try library.setArchived(id: second.id, archived: false)
+        let reopened = try Library(path: path.path)
+        XCTAssertEqual(try queue(reopened), [first.id, top.id, second.id])
+        let row = try XCTUnwrap(reopened.articles().first { $0.id == second.id })
+        XCTAssertEqual(row.tags, ["Design", "SwiftUI"])
         XCTAssertTrue(row.isFavorite)
-        XCTAssertTrue(ArticleLibraryFilter.inbox.includes(row))
+        XCTAssertFalse(row.isRead)
+    }
 
-        try library.toggleFavorite(id: saved.id)
-        row = try XCTUnwrap(library.articles().first)
-        XCTAssertFalse(row.isFavorite)
-
-        try library.toggleArchived(id: saved.id)
-        row = try XCTUnwrap(library.articles().first)
-        XCTAssertTrue(row.isArchived)
-        XCTAssertEqual(ArticleSwipeAction.archive(for: row).title, "Inbox")
-        XCTAssertFalse(ArticleLibraryFilter.inbox.includes(row))
-        XCTAssertTrue(ArticleLibraryFilter.archive.includes(row))
-
-        try library.toggleArchived(id: saved.id)
-        row = try XCTUnwrap(library.articles().first)
-        XCTAssertFalse(row.isArchived)
-        XCTAssertEqual(ArticleSwipeAction.archive(for: row).title, "Archive")
-        XCTAssertTrue(ArticleLibraryFilter.inbox.includes(row))
+    func testContinueReadingRequiresProgressAndDisappearsAtTheEnd() {
+        XCTAssertFalse(ArticleQueue.showsContinueReading(at: nil))
+        XCTAssertFalse(ArticleQueue.showsContinueReading(at: 0.01))
+        XCTAssertTrue(ArticleQueue.showsContinueReading(at: 0.5))
+        XCTAssertFalse(ArticleQueue.showsContinueReading(at: 1))
     }
 }

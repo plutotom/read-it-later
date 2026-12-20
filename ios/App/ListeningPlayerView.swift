@@ -29,8 +29,7 @@ struct MiniListeningPlayer: View {
                 .accessibilityLabel("Close listening player")
         }
         .padding(.horizontal, 16).padding(.vertical, 6)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.primary.opacity(0.08)))
+        .libraryFloatingSurface(radius: 22)
         .overlay(alignment: .top) {
             Capsule()
                 .fill(.secondary.opacity(0.45))
