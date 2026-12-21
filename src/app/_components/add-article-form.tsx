@@ -21,6 +21,10 @@ import {
 import { RichTextInput } from "./rich-text-input";
 import { FileText, Link } from "lucide-react";
 import { cn } from "~/lib/utils";
+import type { ArticleSaveDestination } from "~/schemas/article";
+import { useSession } from "~/lib/auth-client";
+import { useSaveDestination } from "~/lib/save-destination";
+import { DestinationSelect } from "./destination-select";
 import { normalizeArticleUrl } from "~/lib/article-url";
 
 type AddArticleFormVariant = "add" | "metadata";
@@ -34,6 +38,7 @@ interface AddArticleFormProps {
     publishedAt?: Date;
     folderId?: string;
     tags?: string[];
+    destination?: ArticleSaveDestination;
   }) => Promise<void>;
   folders?: Folder[];
   isLoading?: boolean;
@@ -59,6 +64,13 @@ export function AddArticleForm({
 }: AddArticleFormProps) {
   const isMetadataMode = variant === "metadata";
 
+  const { data: session } = useSession();
+  const { destination: defaultDestination } = useSaveDestination(
+    session?.user.id,
+  );
+  const [selectedDestination, setSelectedDestination] =
+    useState<ArticleSaveDestination>();
+  const destination = selectedDestination ?? defaultDestination;
   const [url, setUrl] = useState(initialValues?.url ?? "");
   const [folderId, setFolderId] = useState<string>(
     initialValues?.folderId ?? "",
@@ -168,6 +180,7 @@ export function AddArticleForm({
           title: title.trim(),
           author: author.trim() || undefined,
           publishedAt: new Date(),
+          destination,
           folderId: folderId || undefined,
           tags: tags.length > 0 ? tags : undefined,
           url: normalizedUrl || undefined,
@@ -175,6 +188,7 @@ export function AddArticleForm({
       } else {
         await onSubmit({
           url: normalizedUrl,
+          destination,
           folderId: folderId || undefined,
           tags: tags.length > 0 ? tags : undefined,
         });
@@ -184,6 +198,7 @@ export function AddArticleForm({
       if (!isMetadataMode) {
         setUrl("");
         setFolderId("");
+        setSelectedDestination(undefined);
         setTagsInput("");
         setContent("");
         setTitle("");
@@ -254,6 +269,7 @@ export function AddArticleForm({
 
       await onSubmit({
         url: normalizedUrl,
+        destination,
         folderId: folderId || undefined,
         tags: tags.length > 0 ? tags : undefined,
       });
@@ -261,6 +277,7 @@ export function AddArticleForm({
       // Reset form on success
       setUrl("");
       setFolderId("");
+      setSelectedDestination(undefined);
       setTagsInput("");
     } catch (error) {
       console.error("Failed to paste and save:", error);
@@ -276,9 +293,11 @@ export function AddArticleForm({
     submitLabel ??
     (isMetadataMode
       ? "Save metadata"
-      : isTextMode
-        ? "Save Article"
-        : "Add Article");
+      : destination === "top"
+        ? "Save to Top"
+        : destination === "archive"
+          ? "Save to Archive"
+          : "Save to Queue");
   const loadingLabel = isMetadataMode
     ? "Saving changes..."
     : isTextMode
@@ -603,21 +622,44 @@ export function AddArticleForm({
         </div>
       )}
 
-      {folders && folders.length > 0 && (
-        <div className="space-y-2">
-          <Label htmlFor="folder" className="text-foreground-soft">
+      <DestinationSelect
+        id="save-destination"
+        label="Save to"
+        value={destination}
+        onChange={setSelectedDestination}
+        disabled={isLoading || isPasting}
+        className={cn(inputClassName, "w-full border px-3 text-sm")}
+      />
+
+      <div className="space-y-2">
+        <Label htmlFor="article-tags">Tags</Label>
+        <Input
+          id="article-tags"
+          placeholder="Separate tags with commas"
+          value={tagsInput}
+          onChange={(event) => setTagsInput(event.target.value)}
+          disabled={isLoading || isPasting}
+          className={inputClassName}
+        />
+      </div>
+
+      {folders.length > 0 && (
+        <details className="space-y-2">
+          <summary className="text-foreground-soft cursor-pointer text-sm">
             Folder (optional)
-          </Label>
+          </summary>
           <Select
-            value={folderId}
-            onValueChange={setFolderId}
+            value={folderId || "none"}
+            onValueChange={(value) =>
+              setFolderId(value === "none" ? "" : value)
+            }
             disabled={isLoading || isPasting}
           >
-            <SelectTrigger id="folder" className={inputClassName}>
-              <SelectValue placeholder="No folder" />
+            <SelectTrigger aria-label="Folder" className={inputClassName}>
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">No folder</SelectItem>
+              <SelectItem value="none">No folder</SelectItem>
               {folders.map((folder) => (
                 <SelectItem key={folder.id} value={folder.id}>
                   {folder.name}
@@ -625,7 +667,7 @@ export function AddArticleForm({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </details>
       )}
 
       {errors.general && (

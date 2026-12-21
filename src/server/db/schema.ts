@@ -7,7 +7,13 @@ import { sql } from "drizzle-orm";
 import type { SourceAnchor } from "~/lib/native-annotations";
 import type { WebAnchor } from "~/lib/annotation-anchor";
 import { relations } from "drizzle-orm";
-import { index, pgTableCreator, pgEnum, primaryKey } from "drizzle-orm/pg-core";
+import {
+  index,
+  pgTableCreator,
+  pgEnum,
+  pgSequence,
+  primaryKey,
+} from "drizzle-orm/pg-core";
 import {
   account,
   accountRelations,
@@ -48,6 +54,15 @@ export const highlightAnchorStatusEnum = pgEnum("highlight_anchor_status", [
   "lost",
 ]);
 
+export const articleQueueSequence = pgSequence(
+  "read-it-later_article_queue_seq",
+  {
+    maxValue: Number.MAX_SAFE_INTEGER,
+  },
+);
+
+export const nextArticleQueuePosition = sql`nextval('public."read-it-later_article_queue_seq"')`;
+
 // Articles table
 export const articles = createTable(
   "article",
@@ -68,6 +83,9 @@ export const articles = createTable(
     readAt: d.timestamp({ withTimezone: true }),
     isRead: d.boolean().notNull().default(false),
     isArchived: d.boolean().notNull().default(false),
+    queuePosition: d
+      .bigint({ mode: "number" })
+      .default(nextArticleQueuePosition),
     folderId: d.uuid(),
     wordCount: d.integer(),
     readingTime: d.integer(), // in minutes

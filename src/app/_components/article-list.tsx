@@ -5,6 +5,7 @@
 
 "use client";
 
+import { type LibraryActions } from "../_hooks/use-library-actions";
 import { type Article } from "~/types/article";
 import { ArticleCard } from "./article-card";
 import { ArticleActionsMenu } from "./article-actions-menu";
@@ -38,9 +39,13 @@ interface ArticleListProps {
   onMoveToFolder?: (articleId: string, folderId: string | null) => void;
   showSearch?: boolean;
   showFilters?: boolean;
-  /** Inbox-only: Unread is a mark/filter, not a library destination. */
+  /** Show the unread filter in the Queue. */
   showUnreadFilter?: boolean;
   isArchive?: boolean;
+  libraryActions?: LibraryActions;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  articleHref?: (article: Article) => string;
 }
 
 export function ArticleList({
@@ -55,8 +60,13 @@ export function ArticleList({
   showFilters = false,
   showUnreadFilter = false,
   isArchive = false,
+  libraryActions,
+  emptyTitle,
+  emptyDescription,
+  articleHref,
 }: ArticleListProps) {
   const PAGE_SIZE = 10;
+  const preserveOrder = Boolean(libraryActions);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title">("newest");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -80,6 +90,8 @@ export function ArticleList({
       );
     }
 
+    if (preserveOrder) return filtered;
+
     filtered.sort((a, b) => {
       switch (sortBy) {
         case "newest":
@@ -98,10 +110,19 @@ export function ArticleList({
     });
 
     return filtered;
-  }, [articles, searchQuery, sortBy, showUnreadFilter, unreadOnly]);
+  }, [
+    articles,
+    searchQuery,
+    sortBy,
+    showUnreadFilter,
+    unreadOnly,
+    preserveOrder,
+  ]);
 
   const heroArticle =
-    searchQuery.trim().length === 0 && filteredArticles.length > 0
+    !preserveOrder &&
+    searchQuery.trim().length === 0 &&
+    filteredArticles.length > 0
       ? filteredArticles[0]
       : null;
   const listArticles = heroArticle
@@ -166,13 +187,15 @@ export function ArticleList({
 
   return (
     <div className="flex h-full w-full flex-col gap-4">
-      {showSearch && (
+      {(showSearch || showUnreadFilter || showFilters) && (
         <div className="border-rule bg-background/90 sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 -mx-4 border-b px-4 py-3 backdrop-blur-xl sm:mx-0 sm:rounded-t-2xl">
-          <SearchBar
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder="Search"
-          />
+          {showSearch && (
+            <SearchBar
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder="Search"
+            />
+          )}
 
           {showUnreadFilter && (
             <div className="mt-3 flex gap-2">
@@ -247,18 +270,18 @@ export function ArticleList({
                 ? "No articles found"
                 : unreadOnly
                   ? "Caught up"
-                  : isArchive
-                    ? "Archive is empty"
-                    : "No articles yet"}
+                  : (emptyTitle ??
+                    (isArchive ? "Archive is empty" : "No articles yet"))}
             </h3>
             <p className="text-foreground-soft max-w-sm text-sm leading-relaxed">
               {searchQuery
                 ? "Try adjusting your search terms or filters"
                 : unreadOnly
-                  ? "Nothing unread in Inbox."
-                  : isArchive
-                    ? "Articles you archive from Inbox appear here."
-                    : "Start by adding your first article to read later"}
+                  ? "Nothing unread in Queue."
+                  : (emptyDescription ??
+                    (isArchive
+                      ? "Archived articles appear here."
+                      : "Save an article to start your queue."))}
             </p>
           </div>
         ) : (
@@ -345,6 +368,8 @@ export function ArticleList({
                   <ArticleCard
                     key={article.id}
                     article={article}
+                    href={articleHref?.(article)}
+                    libraryActions={libraryActions}
                     isOnPara={
                       paraEnabled ? (paraStatuses[article.id] ?? false) : false
                     }
