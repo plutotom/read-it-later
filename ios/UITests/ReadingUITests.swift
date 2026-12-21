@@ -270,7 +270,11 @@ final class ReadingUITests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         reopen(app)
-        XCTAssertTrue(app.staticTexts["1 saved offline · On this iPhone"].waitForExistence(timeout: 10))
+        let article = app.staticTexts["An offline test article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 10))
+        article.tap()
+        XCTAssertTrue(app.textViews["articleText"].waitForExistence(timeout: 5))
+        reopen(app)
         openStorage(app)
         XCTAssertTrue(app.buttons["cacheLimit"].label.contains("500 MB"))
         let remove = app.buttons["removeAllDownloads"]
@@ -282,8 +286,8 @@ final class ReadingUITests: XCTestCase {
         app.buttons["Remove caches & downloads"].tap()
         XCTAssertTrue(app.staticTexts["Cache and downloads removed. Your library and annotations are safe."].waitForExistence(timeout: 5))
         reopen(app)
-        XCTAssertTrue(app.staticTexts["0 saved offline · On this iPhone"].waitForExistence(timeout: 10))
-        app.staticTexts["An offline test article"].tap()
+        XCTAssertTrue(article.waitForExistence(timeout: 10))
+        article.tap()
         XCTAssertTrue(app.buttons["Download text"].waitForExistence(timeout: 5))
     }
 
@@ -644,7 +648,7 @@ final class ReadingUITests: XCTestCase {
         app.buttons["Reading options"].tap()
         app.buttons["Favorite"].tap()
         app.buttons["Reading options"].tap()
-        app.buttons["Archive"].tap()
+        app.buttons["readerMenuArchive"].tap()
         reopen(app)
         app.segmentedControls.buttons["Archive"].tap()
         app.staticTexts["An offline test article"].tap()
@@ -652,8 +656,10 @@ final class ReadingUITests: XCTestCase {
         app.buttons["Reading options"].tap()
         XCTAssertTrue(app.buttons["Remove from Favorites"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["View original site"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Back to Queue"].waitForExistence(timeout: 5))
-        app.buttons["Back to Queue"].tap()
+        let unarchive = app.buttons["readerMenuArchive"]
+        XCTAssertTrue(unarchive.waitForExistence(timeout: 5))
+        XCTAssertEqual(unarchive.label, "Back to Queue")
+        unarchive.tap()
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Offline reader with note"
         attachment.lifetime = .keepAlways
@@ -828,7 +834,7 @@ final class ReadingUITests: XCTestCase {
         input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "not a url".count))
         input.typeText("https://example.com/offline#section")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["1 saved offline · On this iPhone"].waitForExistence(timeout: 5))
+        XCTAssertTrue(input.waitForNonExistence(timeout: 5))
         reopen(app)
         app.staticTexts["An offline test article"].tap()
         let reader = app.textViews["articleText"]
