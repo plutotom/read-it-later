@@ -1,4 +1,11 @@
-import { Home, FolderArchive, Tablet, type LucideIcon } from "lucide-react";
+import {
+  ListOrdered,
+  Star,
+  Search,
+  FolderArchive,
+  Tablet,
+  type LucideIcon,
+} from "lucide-react";
 
 /**
  * Shared navigation configuration
@@ -18,22 +25,23 @@ export interface NavGroup {
 }
 
 /**
- * Library places. Inbox and Archive are destinations; unread is a mark on a
- * row, not a third place. Folders come later.
+ * Primary library navigation.
  */
 export const mainNavItems: NavItem[] = [
   {
-    title: "Inbox",
+    title: "Queue",
     url: "/",
-    icon: Home,
-    description: "The working pile",
+    icon: ListOrdered,
+    description: "Articles in reading order",
   },
+  { title: "Favorites", url: "/favorites", icon: Star },
   {
     title: "Archive",
     url: "/archived",
     icon: FolderArchive,
     description: "Out of the pile, still in your library",
   },
+  { title: "Search", url: "/search", icon: Search },
   {
     title: "Para",
     url: "/para",

@@ -1,195 +1,86 @@
 "use client";
 
-import React, { useEffect, useState, Suspense } from "react";
+import { Suspense, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api } from "~/trpc/react";
-import { withViewTransition } from "~/lib/with-view-transition";
-import { buildArticlePath, currentPathFrom } from "~/lib/article-navigation";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
-import { Badge } from "~/components/ui/badge";
-import { Alert, AlertDescription } from "~/components/ui/alert";
-import { ArrowLeft, Search } from "lucide-react";
-import { getTextPreview } from "~/lib/text-utils";
+import { currentPathFrom } from "~/lib/article-navigation";
+import { api } from "~/trpc/react";
+import { LibraryView } from "../../_components/library-view";
 
 function SearchContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialQuery = searchParams.get("q") ?? "";
-  const [searchQuery, setSearchQuery] = useState(initialQuery);
-  const returnTo = currentPathFrom("/search", searchParams);
+  const params = useSearchParams();
+  const q = params.get("q")?.trim().slice(0, 200) ?? "";
+  const tag = params.get("tag") ?? "";
+  const { data, isLoading, error } = api.article.search.useQuery({
+    q,
+    tag: tag || undefined,
+  });
+  const { data: tags } = api.article.getTags.useQuery();
 
-  const { data: allArticles, isLoading, error } = api.article.getAll.useQuery();
-
-  useEffect(() => {
-    setSearchQuery(initialQuery);
-  }, [initialQuery]);
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push(`/search?q=${searchQuery}`);
-  };
-
-  if (isLoading) {
-    return (
-      <div className="bg-background flex min-h-screen flex-col">
-        <header className="bg-card border-b p-4 shadow-sm">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => router.back()}
-              className="flex items-center gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back
-            </Button>
-            <h1 className="text-xl font-bold">Search Results</h1>
-          </div>
-        </header>
-        <main className="flex-1 p-4">
-          <Card>
-            <CardContent className="text-muted-foreground py-8 text-center">
-              Searching...
-            </CardContent>
-          </Card>
-        </main>
-      </div>
-    );
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const next = new URLSearchParams();
+    const searchTerm = fields.get("q");
+    const selectedTag = fields.get("tag");
+    const query = typeof searchTerm === "string" ? searchTerm.trim() : "";
+    if (query) next.set("q", query);
+    if (typeof selectedTag === "string" && selectedTag)
+      next.set("tag", selectedTag);
+    router.push(currentPathFrom("/search", next));
   }
-
-  if (error) {
-    return (
-      <div className="bg-background flex min-h-screen flex-col">
-        <header className="bg-card border-b p-4 shadow-sm">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => router.back()}
-              className="flex items-center gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back
-            </Button>
-            <h1 className="text-xl font-bold">Search Results</h1>
-          </div>
-        </header>
-        <main className="flex-1 p-4">
-          <Alert variant="destructive">
-            <AlertDescription>Error: {error.message}</AlertDescription>
-          </Alert>
-        </main>
-      </div>
-    );
-  }
-
-  const filteredArticles =
-    allArticles?.filter(
-      (article) =>
-        article.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        article.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        article.url.toLowerCase().includes(searchQuery.toLowerCase()),
-    ) ?? [];
 
   return (
-    <div className="bg-background flex min-h-screen flex-col">
-      <header className="bg-card border-b p-4 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => router.back()}
-            className="flex items-center gap-2"
+    <LibraryView
+      title="Search"
+      articles={data}
+      isLoading={isLoading}
+      error={error}
+      returnTo={currentPathFrom("/search", params)}
+    >
+      <form
+        key={params.toString()}
+        className="flex flex-wrap gap-2"
+        onSubmit={search}
+      >
+        <Input
+          type="search"
+          name="q"
+          aria-label="Search your library"
+          placeholder="Search your library"
+          defaultValue={q}
+          maxLength={200}
+          className="min-w-40 flex-1"
+        />
+        {(!!tags?.length || tag) && (
+          <select
+            name="tag"
+            aria-label="Filter by tag"
+            defaultValue={tag}
+            className="border-input bg-background max-w-48 rounded-md border px-3 text-sm"
           >
-            <ArrowLeft className="h-4 w-4" />
-            Back
-          </Button>
-          <h1 className="text-xl font-bold">Search Results</h1>
-        </div>
-      </header>
-
-      <main className="flex-1 p-4">
-        <Card className="mb-6">
-          <CardContent className="pt-6">
-            <form onSubmit={handleSearch} className="flex gap-2">
-              <Input
-                type="text"
-                placeholder="Search articles..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="flex-1"
-              />
-              <Button type="submit" className="flex items-center gap-2">
-                <Search className="h-4 w-4" />
-                Search
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-
-        <div className="space-y-4">
-          {filteredArticles.length === 0 && searchQuery ? (
-            <Card>
-              <CardContent className="text-muted-foreground py-8 text-center">
-                No articles found for &quot;{searchQuery}&quot;.
-              </CardContent>
-            </Card>
-          ) : (
-            filteredArticles.map((article) => (
-              <Card
-                key={article.id}
-                className="hover:bg-accent cursor-pointer transition-colors"
-                onClick={() =>
-                  withViewTransition(() =>
-                    router.push(buildArticlePath(article.id, returnTo)),
-                  )
-                }
-              >
-                <CardHeader>
-                  <div className="flex items-start justify-between">
-                    <CardTitle className="line-clamp-2">
-                      {article.title}
-                    </CardTitle>
-                    <Badge variant="outline">Article</Badge>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-muted-foreground line-clamp-3 text-sm">
-                    {getTextPreview(article.content, 150)}
-                  </p>
-                  <p className="text-muted-foreground mt-2 truncate text-xs">
-                    {article.url}
-                  </p>
-                </CardContent>
-              </Card>
-            ))
-          )}
-        </div>
-      </main>
-    </div>
+            <option value="">All tags</option>
+            {tag && !tags?.some((item) => item.tag === tag) && (
+              <option value={tag}>{tag}</option>
+            )}
+            {tags?.map((item) => (
+              <option key={item.tag} value={item.tag}>
+                {item.tag}
+              </option>
+            ))}
+          </select>
+        )}
+        <Button type="submit">Search</Button>
+      </form>
+    </LibraryView>
   );
 }
 
-export default function SearchResultsPage() {
+export default function SearchPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="bg-background flex min-h-screen flex-col">
-          <header className="bg-card border-b p-4 shadow-sm">
-            <h1 className="text-xl font-bold">Search Results</h1>
-          </header>
-          <main className="flex-1 p-4">
-            <Card>
-              <CardContent className="text-muted-foreground py-8 text-center">
-                Loading search...
-              </CardContent>
-            </Card>
-          </main>
-        </div>
-      }
-    >
+    <Suspense fallback={<p className="p-4">Loading search…</p>}>
       <SearchContent />
     </Suspense>
   );

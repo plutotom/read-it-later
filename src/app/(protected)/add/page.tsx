@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, CheckCircle, XCircle } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -12,7 +12,8 @@ import {
   CardTitle,
 } from "~/components/ui/card";
 import { api } from "~/trpc/react";
-import { prependArticleToListCache } from "~/lib/article-query-cache";
+import Link from "next/link";
+import { buildArticlePath } from "~/lib/article-navigation";
 
 function AddArticleContent() {
   const searchParams = useSearchParams();
@@ -23,19 +24,18 @@ function AddArticleContent() {
   const [message, setMessage] = useState("");
 
   const url = searchParams.get("url");
+  const submittedUrl = useRef<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
   const title = searchParams.get("title");
 
   const utils = api.useUtils();
-  const createArticle = api.article.create.useMutation({
-    onSuccess: async (newArticle) => {
-      if (newArticle) {
-        await prependArticleToListCache(utils, newArticle);
-      } else {
-        await utils.article.getAll.refetch();
-      }
+  const { mutate: createArticle } = api.article.create.useMutation({
+    onSuccess: (newArticle) => {
+      setSavedId(newArticle.id);
       setStatus("success");
-      setMessage("Article saved successfully!");
+      setMessage("Saved to Queue");
       setIsProcessing(false);
+      void utils.article.invalidate();
     },
     onError: (error) => {
       setStatus("error");
@@ -45,15 +45,15 @@ function AddArticleContent() {
   });
 
   useEffect(() => {
-    if (url) {
-      // Process the article
-      createArticle.mutate({
-        url: decodeURIComponent(url),
-      });
-    } else {
+    if (!url) {
       setStatus("error");
       setMessage("Missing URL parameter");
       setIsProcessing(false);
+    } else if (submittedUrl.current !== url) {
+      submittedUrl.current = url;
+      setStatus("loading");
+      setIsProcessing(true);
+      createArticle({ url });
     }
   }, [url, createArticle]);
 
@@ -81,7 +81,16 @@ function AddArticleContent() {
             <div className="space-y-4 text-center">
               <CheckCircle className="mx-auto h-16 w-16 text-green-600" />
               <p className="font-medium text-green-700">{message}</p>
-              <Button onClick={handleClose} className="w-full">
+              {savedId && (
+                <Button asChild className="w-full">
+                  <Link href={buildArticlePath(savedId, "/")}>Read now</Link>
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={handleClose}
+                className="w-full"
+              >
                 Close
               </Button>
             </div>
@@ -104,11 +113,11 @@ function AddArticleContent() {
           {url && (
             <div className="mt-4 rounded-lg bg-gray-100 p-3">
               <p className="text-sm text-gray-600">
-                <strong>URL:</strong> {decodeURIComponent(url)}
+                <strong>URL:</strong> {url}
               </p>
               {title && (
                 <p className="mt-1 text-sm text-gray-600">
-                  <strong>Title:</strong> {decodeURIComponent(title)}
+                  <strong>Title:</strong> {title}
                 </p>
               )}
             </div>
