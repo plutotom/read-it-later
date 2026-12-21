@@ -106,7 +106,8 @@ export async function listArticles(
     conditions.push(arrayContains(articles.tags, [opts.tag]));
   }
   if (opts.q && opts.q.trim().length > 0) {
-    const pattern = `%${opts.q.trim()}%`;
+    const query = opts.q.trim();
+    const pattern = `%${opts.searchLibrary ? query.replace(/[\\%_]/g, "\\$&") : query}%`;
     const textMatch = or(
       ilike(articles.title, pattern),
       ilike(articles.excerpt, pattern),
@@ -343,11 +344,9 @@ export async function changeArticleQueue(
       .set({
         isArchived: action === "archive",
         queuePosition:
-          action === "archive"
-            ? undefined
-            : action === "top"
-              ? sql`-${nextArticleQueuePosition}`
-              : nextArticleQueuePosition,
+          action === "top"
+            ? sql`-${nextArticleQueuePosition}`
+            : nextArticleQueuePosition,
       })
       .where(and(eq(articles.userId, userId), eq(articles.id, id)))
       .returning({

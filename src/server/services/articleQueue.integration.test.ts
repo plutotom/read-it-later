@@ -142,6 +142,46 @@ it.skipIf(!databaseUrl)(
         ),
       ).toEqual([archived.id]);
 
+      // An archive after Undo must get a new position so a stale Undo
+      // cannot restore the article out of the second archive.
+      const firstArchive = await changeArticleQueue(
+        db,
+        owner,
+        legacy,
+        "archive",
+      );
+      if (!firstArchive) throw new Error("Missing queue change");
+      expect(
+        await undoArticleQueueChange(
+          db,
+          owner,
+          legacy,
+          firstArchive.before,
+          firstArchive.after,
+        ),
+      ).toBe(true);
+      const secondArchive = await changeArticleQueue(
+        db,
+        owner,
+        legacy,
+        "archive",
+      );
+      if (!secondArchive) throw new Error("Missing queue change");
+      expect(
+        await undoArticleQueueChange(
+          db,
+          owner,
+          legacy,
+          firstArchive.before,
+          firstArchive.after,
+        ),
+      ).toBe(false);
+      await changeArticleQueue(db, owner, legacy, "restore");
+
+      expect(
+        (await listArticles(db, owner, { q: "%", searchLibrary: true })).data,
+      ).toEqual([]);
+
       await Promise.all([
         changeArticleQueue(db, owner, newerLegacy, "bottom"),
         changeArticleQueue(db, owner, pinned.id, "top"),
