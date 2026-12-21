@@ -50,8 +50,8 @@ export function DesktopNav({ pageTitle }: DesktopNavProps) {
               className="text-foreground truncate text-lg font-medium tracking-tight"
               style={{ fontFamily: "var(--font-app-display)" }}
             >
-              <span className="hidden md:inline">Read It Later</span>
-              <span className="text-foreground-soft hidden md:inline"> / </span>
+              <span className="hidden lg:inline">Read It Later</span>
+              <span className="text-foreground-soft hidden lg:inline"> / </span>
               {pageTitle}
             </h1>
           </div>
@@ -65,7 +65,7 @@ export function DesktopNav({ pageTitle }: DesktopNavProps) {
           {session?.user && (
             <>
               <Separator orientation="vertical" className="bg-rule mx-2 h-5" />
-              <UserMenu showName />
+              <UserMenu showName={false} />
             </>
           )}
         </nav>

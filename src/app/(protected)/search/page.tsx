@@ -49,7 +49,7 @@ function SearchContent() {
           type="search"
           name="q"
           aria-label="Search your library"
-          placeholder="Search your library"
+          placeholder="Search articles, notes and tags"
           defaultValue={q}
           maxLength={200}
           className="min-w-40 flex-1"

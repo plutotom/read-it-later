@@ -13,6 +13,8 @@ import {
 } from "~/components/ui/card";
 import { api } from "~/trpc/react";
 import Link from "next/link";
+import { useSession } from "~/lib/auth-client";
+import { useSaveDestination } from "~/lib/save-destination";
 import { buildArticlePath } from "~/lib/article-navigation";
 
 function AddArticleContent() {
@@ -28,12 +30,16 @@ function AddArticleContent() {
   const [savedId, setSavedId] = useState<string | null>(null);
   const title = searchParams.get("title");
 
+  const { data: session, isPending } = useSession();
+  const { destination } = useSaveDestination(session?.user.id);
+  const [returnTo, setReturnTo] = useState("/");
   const utils = api.useUtils();
   const { mutate: createArticle } = api.article.create.useMutation({
     onSuccess: (newArticle) => {
       setSavedId(newArticle.id);
       setStatus("success");
-      setMessage("Saved to Queue");
+      setMessage(newArticle.isArchived ? "Saved to Archive" : "Saved to Queue");
+      setReturnTo(newArticle.isArchived ? "/archived" : "/");
       setIsProcessing(false);
       void utils.article.invalidate();
     },
@@ -49,13 +55,19 @@ function AddArticleContent() {
       setStatus("error");
       setMessage("Missing URL parameter");
       setIsProcessing(false);
+    } else if (isPending) {
+      return;
+    } else if (!session) {
+      setStatus("error");
+      setMessage("Could not verify your session. Sign in and try again.");
+      setIsProcessing(false);
     } else if (submittedUrl.current !== url) {
       submittedUrl.current = url;
       setStatus("loading");
       setIsProcessing(true);
-      createArticle({ url });
+      createArticle({ url, destination });
     }
-  }, [url, createArticle]);
+  }, [url, createArticle, destination, isPending, session]);
 
   const handleClose = () => {
     window.close();
@@ -83,7 +95,9 @@ function AddArticleContent() {
               <p className="font-medium text-green-700">{message}</p>
               {savedId && (
                 <Button asChild className="w-full">
-                  <Link href={buildArticlePath(savedId, "/")}>Read now</Link>
+                  <Link href={buildArticlePath(savedId, returnTo)}>
+                    Read now
+                  </Link>
                 </Button>
               )}
               <Button

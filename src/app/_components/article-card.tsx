@@ -121,6 +121,15 @@ export function ArticleCard({
 
           <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-2 text-[11px]">
             <span>{domain}</span>
+            {libraryActions &&
+              Array.from(new Set(article.tags)).map((tag) => (
+                <span
+                  key={tag}
+                  className="bg-background-deep max-w-full rounded-full px-2 py-1 break-all"
+                >
+                  {tag}
+                </span>
+              ))}
             {article.readingTime && (
               <>
                 <span>·</span>

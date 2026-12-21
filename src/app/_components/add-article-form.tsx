@@ -22,6 +22,9 @@ import { RichTextInput } from "./rich-text-input";
 import { FileText, Link } from "lucide-react";
 import { cn } from "~/lib/utils";
 import type { ArticleSaveDestination } from "~/schemas/article";
+import { useSession } from "~/lib/auth-client";
+import { useSaveDestination } from "~/lib/save-destination";
+import { DestinationSelect } from "./destination-select";
 import { normalizeArticleUrl } from "~/lib/article-url";
 
 type AddArticleFormVariant = "add" | "metadata";
@@ -61,8 +64,13 @@ export function AddArticleForm({
 }: AddArticleFormProps) {
   const isMetadataMode = variant === "metadata";
 
-  const [destination, setDestination] =
-    useState<ArticleSaveDestination>("bottom");
+  const { data: session } = useSession();
+  const { destination: defaultDestination } = useSaveDestination(
+    session?.user.id,
+  );
+  const [selectedDestination, setSelectedDestination] =
+    useState<ArticleSaveDestination>();
+  const destination = selectedDestination ?? defaultDestination;
   const [url, setUrl] = useState(initialValues?.url ?? "");
   const [folderId, setFolderId] = useState<string>(
     initialValues?.folderId ?? "",
@@ -190,7 +198,7 @@ export function AddArticleForm({
       if (!isMetadataMode) {
         setUrl("");
         setFolderId("");
-        setDestination("bottom");
+        setSelectedDestination(undefined);
         setTagsInput("");
         setContent("");
         setTitle("");
@@ -269,7 +277,7 @@ export function AddArticleForm({
       // Reset form on success
       setUrl("");
       setFolderId("");
-      setDestination("bottom");
+      setSelectedDestination(undefined);
       setTagsInput("");
     } catch (error) {
       console.error("Failed to paste and save:", error);
@@ -614,21 +622,25 @@ export function AddArticleForm({
         </div>
       )}
 
+      <DestinationSelect
+        id="save-destination"
+        label="Save to"
+        value={destination}
+        onChange={setSelectedDestination}
+        disabled={isLoading || isPasting}
+        className={cn(inputClassName, "w-full border px-3 text-sm")}
+      />
+
       <div className="space-y-2">
-        <Label htmlFor="save-destination">Save to</Label>
-        <select
-          id="save-destination"
-          value={destination}
-          onChange={(event) =>
-            setDestination(event.target.value as ArticleSaveDestination)
-          }
+        <Label htmlFor="article-tags">Tags</Label>
+        <Input
+          id="article-tags"
+          placeholder="Separate tags with commas"
+          value={tagsInput}
+          onChange={(event) => setTagsInput(event.target.value)}
           disabled={isLoading || isPasting}
-          className={cn(inputClassName, "w-full border px-3 text-sm")}
-        >
-          <option value="bottom">Bottom of Queue</option>
-          <option value="top">Top of Queue</option>
-          <option value="archive">Archive</option>
-        </select>
+          className={inputClassName}
+        />
       </div>
 
       {folders.length > 0 && (

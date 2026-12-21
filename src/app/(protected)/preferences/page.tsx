@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { DestinationSelect } from "~/app/_components/destination-select";
+import { useSaveDestination } from "~/lib/save-destination";
 import { useSession } from "~/lib/auth-client";
 import {
   Card,
@@ -32,6 +34,7 @@ import { Layout } from "~/app/_components/layout";
 export default function PreferencesPage() {
   const { data: session } = useSession();
   const userId = session?.user.id;
+  const { destination, setDestination } = useSaveDestination(userId);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [ttsVoiceName, setTtsVoiceName] = useState(DEFAULT_VOICE);
   const [paraEnabled, setParaEnabledState] = useState(true);
@@ -167,6 +170,24 @@ export default function PreferencesPage() {
           </p>
         </div>
 
+        <Card className="bg-card mb-6">
+          <CardHeader>
+            <CardTitle>Reading queue</CardTitle>
+            <CardDescription>
+              Your default save location applies to this browser.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <DestinationSelect
+              id="default-save-destination"
+              label="Default save location"
+              value={destination}
+              onChange={setDestination}
+              disabled={!userId}
+              className="border-input bg-background rounded-md border px-3 py-2 text-sm"
+            />
+          </CardContent>
+        </Card>
         <Card className="bg-card border-gray-700">
           <CardHeader>
             <CardTitle className="text-white">Appearance</CardTitle>
