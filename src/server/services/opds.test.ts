@@ -78,3 +78,37 @@ it("rejects unusable chapters without quietly dropping them", () => {
   ])
     expect(makeEpub([item, { ...item, content }], true)).toBeNull();
 });
+
+it("omits credentials, query parameters and fragments from source credits", () => {
+  const privateItem = {
+    ...item,
+    url: "https://login:secret@example.org/read?a=secret#private",
+  };
+  for (const digest of [true, false]) {
+    const files = unzipSync(makeEpub([privateItem], digest)!);
+    const chapter = strFromU8(files["OEBPS/ch1.xhtml"]!);
+    expect(chapter).toContain("Source: https://example.org/read");
+    expect(chapter).not.toMatch(/login|secret|private/);
+  }
+});
+it("preserves literal PDF text and paragraph boundaries in a mixed digest", () => {
+  const pdf = {
+    ...item,
+    metadata: { contentKind: "pdf" },
+    content: "<tag> &amp;\r\nline two\r\n\r\nnext paragraph",
+  };
+  const files = unzipSync(makeEpub([item, pdf], true)!);
+  const chapter = strFromU8(files["OEBPS/ch2.xhtml"]!);
+  expect(chapter).toContain(
+    "<p>&lt;tag&gt; &amp;amp;<br/>line two</p><p>next paragraph</p>",
+  );
+  expect(makeEpub([{ ...pdf, content: " " }], false)).toBeNull();
+});
+it("bounds summaries even when the first paragraph is enormous", () => {
+  const doc = parse(
+    catalog([{ ...item, excerpt: "&".repeat(100000) }], null, null),
+  );
+  expect(doc.querySelector("entry:last-child summary")?.textContent).toBe(
+    "&".repeat(280),
+  );
+});

@@ -1,3 +1,4 @@
+import { isPdfArticle } from "~/lib/article-content-kind";
 import { strToU8, zipSync, type Zippable } from "fflate";
 import { JSDOM } from "jsdom";
 import { createHash } from "node:crypto";
@@ -8,6 +9,7 @@ export type Chapter = {
   author: string | null;
   url: string;
   publishedAt: Date | null;
+  metadata?: unknown;
   content: string;
 };
 export const xml = (s: string) =>
@@ -79,6 +81,20 @@ function chapterBody(content: string) {
     return null;
   return out;
 }
+function sourceCredit(raw: string) {
+  const url = URL.parse(raw);
+  if (!url || !["http:", "https:"].includes(url.protocol)) return "";
+  return "<p>Source: " + xml(url.origin + url.pathname) + "</p>";
+}
+
+function pdfBody(content: string) {
+  const text = content.trim().replace(/\r\n?/g, "\n");
+  if (!text || text.startsWith("Content extraction failed for ")) return null;
+  return text
+    .split(/\n{2,}/)
+    .map((p) => "<p>" + xml(p).replaceAll("\n", "<br/>") + "</p>")
+    .join("");
+}
 export function makeEpub(items: Chapter[], digest: boolean) {
   const first = items[0];
   if (!first) return null;
@@ -104,7 +120,9 @@ export function makeEpub(items: Chapter[], digest: boolean) {
     spine = "",
     nav = "";
   for (const [i, item] of items.entries()) {
-    const body = chapterBody(item.content);
+    const body = isPdfArticle(item)
+      ? pdfBody(item.content)
+      : chapterBody(item.content);
     if (!body) return null;
     const id = "ch" + (i + 1),
       name = xml(item.title);
@@ -116,7 +134,7 @@ export function makeEpub(items: Chapter[], digest: boolean) {
       .join(" · ");
     add(
       "OEBPS/" + id + ".xhtml",
-      `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${name}</title><link rel="stylesheet" type="text/css" href="styles.css"/></head><body><h1>${name}</h1><p>${xml(byline)}</p>${body}${/^https?:\/\//i.test(item.url) ? "<p>Source: " + xml(item.url) + "</p>" : ""}</body></html>`,
+      `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${name}</title><link rel="stylesheet" type="text/css" href="styles.css"/></head><body><h1>${name}</h1><p>${xml(byline)}</p>${body}${sourceCredit(item.url)}</body></html>`,
     );
   }
   add(

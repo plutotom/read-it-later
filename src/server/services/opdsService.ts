@@ -8,7 +8,13 @@ import { deviceResponse } from "~/server/lib/opdsAuth";
 
 const queue = (user: string) =>
   and(eq(a.userId, user), arrayContains(a.tags, ["xteink"]));
-const order = [desc(a.createdAt), desc(a.id)];
+// The shared cursor serializes dates at millisecond precision. Use that same
+// precision for both sort and seek, with the UUID breaking ties.
+const savedAt = sql<Date>`date_trunc('milliseconds', ${a.createdAt})`.mapWith(
+  a.createdAt,
+);
+const order = [desc(savedAt), desc(a.id)];
+const summaryLimit = 280;
 const fields = {
   id: a.id,
   title: a.title,
@@ -48,7 +54,7 @@ export function catalog(
           },
           ...rows,
         ];
-  return `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>urn:ril:xteink</id><title>Read It Later — Xteink</title><updated>${updated.toISOString()}</updated><link rel="self" type="${mime}" href="${href(cursor)}"/><link rel="start" type="${mime}" href="/api/opds"/>${next ? `<link rel="next" type="${mime}" href="${href(next)}"/>` : ""}${entries.map((r) => `<entry><id>urn:ril:${r.id}</id><title>${xml(r.title)}</title><author><name>${xml(r.author ?? "Unknown")}</name></author><updated>${r.updatedAt.toISOString()}</updated>${r.publishedAt ? "<published>" + r.publishedAt.toISOString() + "</published>" : ""}<summary>${xml(r.excerpt ?? "")}</summary><link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/api/opds/articles/${r.id}.epub"/></entry>`).join("")}</feed>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>urn:ril:xteink</id><title>Read It Later — Xteink</title><updated>${updated.toISOString()}</updated><link rel="self" type="${mime}" href="${href(cursor)}"/><link rel="start" type="${mime}" href="/api/opds"/>${next ? `<link rel="next" type="${mime}" href="${href(next)}"/>` : ""}${entries.map((r) => `<entry><id>urn:ril:${r.id}</id><title>${xml(r.title)}</title><author><name>${xml(r.author ?? "Unknown")}</name></author><updated>${r.updatedAt.toISOString()}</updated>${r.publishedAt ? "<published>" + r.publishedAt.toISOString() + "</published>" : ""}<summary>${xml((r.excerpt ?? "").slice(0, summaryLimit))}</summary><link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/api/opds/articles/${r.id}.epub"/></entry>`).join("")}</feed>`;
 }
 export async function feed(user: string, cursor: string | null) {
   const c = cursor ? decodeCursor(cursor) : null;
@@ -57,9 +63,9 @@ export async function feed(user: string, cursor: string | null) {
   const rows = await db
     .select({
       ...fields,
-      createdAt: a.createdAt,
+      createdAt: savedAt,
       updatedAt: a.updatedAt,
-      excerpt: a.excerpt,
+      excerpt: sql<string | null>`left(${a.excerpt}, ${summaryLimit})`,
     })
     .from(a)
     .where(
@@ -67,8 +73,8 @@ export async function feed(user: string, cursor: string | null) {
         queue(user),
         c
           ? or(
-              lt(a.createdAt, c.createdAt),
-              and(eq(a.createdAt, c.createdAt), lt(a.id, c.id)),
+              lt(savedAt, c.createdAt.toISOString()),
+              and(eq(savedAt, c.createdAt.toISOString()), lt(a.id, c.id)),
             )
           : undefined,
       ),
@@ -107,7 +113,12 @@ export async function download(user: string, file: string) {
         .where(where);
       if (size && (size.bytes > 4000000 || size.count > 100)) return null;
       return tx
-        .select({ ...fields, url: a.url, content: a.content })
+        .select({
+          ...fields,
+          url: a.url,
+          content: a.content,
+          metadata: sql<unknown>`json_build_object('contentKind', ${a.metadata}->>'contentKind')`,
+        })
         .from(a)
         .where(where)
         .orderBy(...order);
