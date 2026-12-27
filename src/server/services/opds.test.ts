@@ -4,7 +4,11 @@ import { unzipSync, strFromU8 } from "fflate";
 import { makeEpub } from "./epubService";
 import { catalog } from "./opdsService";
 import { deviceToken, withDevice } from "~/server/lib/opdsAuth";
-import { generateApiKey } from "~/server/lib/apiKey";
+import {
+  generateApiKey,
+  generateDevicePassword,
+  getApiKeyPrefix,
+} from "~/server/lib/apiKey";
 import { scopesSatisfy } from "~/server/lib/apiAuth";
 
 const item = {
@@ -111,4 +115,24 @@ it("bounds summaries even when the first paragraph is enormous", () => {
   expect(doc.querySelector("entry:last-child summary")?.textContent).toBe(
     "&".repeat(280),
   );
+});
+
+it("issues single-layout reader passwords without exposing a password prefix", () => {
+  const password = generateDevicePassword();
+  expect(password).toMatch(/^[a-hj-km-np-z]{16}$/);
+  expect(getApiKeyPrefix(password)).toBe("device");
+  const basic = (value: string) =>
+    deviceToken("Basic " + Buffer.from("xteink:" + value).toString("base64"));
+  expect(basic(password)).toBe(password);
+  for (const invalid of [
+    password.slice(1),
+    password + "a",
+    "i".repeat(16),
+    password.toUpperCase(),
+  ])
+    expect(basic(invalid)).toBeNull();
+  const existing = generateApiKey();
+  expect(existing).toMatch(/^ril_[a-f0-9]{48}$/);
+  expect(basic(existing)).toBe(existing);
+  expect(getApiKeyPrefix(existing)).toBe(existing.slice(4, 12));
 });

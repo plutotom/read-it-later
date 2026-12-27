@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "~/server/db";
 import { apiKeys as keys } from "~/server/db/schema";
 import {
-  generateApiKey,
+  generateDevicePassword,
   hashApiKey,
   getApiKeyPrefix,
 } from "~/server/lib/apiKey";
@@ -69,7 +69,7 @@ export function POST(request: Request) {
         if (input.action === "disconnect") return { disconnected: true };
         label = removed.label;
       }
-      const password = generateApiKey();
+      const password = generateDevicePassword();
       const [device] = await tx
         .insert(keys)
         .values({

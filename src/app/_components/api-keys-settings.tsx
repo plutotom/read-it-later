@@ -244,7 +244,8 @@ export function ApiKeysSettings() {
                 <div>
                   <p className="text-sm font-medium text-white">{key.label}</p>
                   <p className="font-mono text-xs text-gray-400">
-                    ril_{key.keyPrefix}…{" · "}
+                    {!key.scopes.includes("opds:read") &&
+                      `ril_${key.keyPrefix}… · `}
                     {key.scopes.includes("opds:read")
                       ? "Xteink / OPDS"
                       : key.scopes.includes("ril:write")

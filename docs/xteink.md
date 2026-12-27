@@ -6,7 +6,7 @@ If your stock Xteink has an OPDS Servers option, start there. [CrossPoint](https
 
 1. In the library or reader, choose **Add to Xteink** from the article menu. The article needs to have synced with your account. Adding and removing items requires an internet connection. Local iPhone tags are separate.
 2. Choose **Set up reader**. You can also open the book icon in the library toolbar or **Settings → E-readers → Xteink**.
-3. Choose **Create device password**. On the Xteink, join Wi-Fi, add an OPDS server, and enter the name, address, account and password shown on the phone. The password is visible only during setup. A localhost demo address is for simulator testing only.
+3. Choose **Create device password**. On the Xteink, join Wi-Fi, add an OPDS server, and enter the name, address, account and password shown on the phone. New passwords have 16 lowercase letters. Existing passwords still work. To switch, choose **Manage reader → Manage password → Replace password**, then update the password on your Xteink. The password is visible only during setup. A localhost demo address is for simulator testing only.
 4. Open **Paper Drive** on the reader. The iPhone checks for the first authenticated request for three minutes. Use **Refresh access status** to check later. Last access does not confirm a completed download.
 5. Choose one article or the collection on the reader. To change a password or revoke access, choose **Manage reader → Manage password**. Both actions immediately invalidate the previous password. Your list and downloaded copies remain.
 

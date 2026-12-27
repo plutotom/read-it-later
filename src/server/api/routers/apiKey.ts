@@ -5,6 +5,7 @@ import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { apiKeys } from "~/server/db/schema";
 import {
   generateApiKey,
+  generateDevicePassword,
   getApiKeyPrefix,
   hashApiKey,
 } from "~/server/lib/apiKey";
@@ -35,7 +36,10 @@ export const apiKeyRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const rawKey = generateApiKey();
+      const rawKey =
+        input.accessLevel === "opds"
+          ? generateDevicePassword()
+          : generateApiKey();
       const scopes =
         input.accessLevel === "opds"
           ? ["opds:read"]

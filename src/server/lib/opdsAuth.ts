@@ -1,12 +1,15 @@
+import { isDevicePassword } from "./apiKey";
 import { authenticateKey } from "./apiAuth";
 export function deviceToken(header: string | null) {
   const value = /^Basic ([A-Za-z0-9+/]+=*)$/i.exec(header ?? "")?.[1];
   if (!value) return null;
-  return (
-    /^xteink:(ril_[a-f0-9]{48})$/.exec(
-      Buffer.from(value, "base64").toString("utf8"),
-    )?.[1] ?? null
-  );
+  const decoded = Buffer.from(value, "base64").toString("utf8");
+  if (!decoded.startsWith("xteink:")) return null;
+  const password = decoded.slice("xteink:".length);
+  // Existing OPDS credentials remain valid until revoked.
+  return isDevicePassword(password) || /^ril_[a-f0-9]{48}$/.test(password)
+    ? password
+    : null;
 }
 export function deviceResponse(
   status: number,
