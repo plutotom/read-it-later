@@ -108,7 +108,7 @@ struct XteinkFeedback: ViewModifier {
                 XteinkList(model: model)
             }
             .navigationDestination(isPresented: Binding(get: { active && store.showSetup }, set: { if active { store.showSetup = $0 } })) {
-                XteinkSetup(model: model)
+                XteinkSetup(model: model, fromList: false)
             }
             .alert("Xteink", isPresented: Binding(get: { active && store.message != nil }, set: { if !$0 { store.message = nil } })) {
                 if store.list?.devices.isEmpty == true && store.undo?.add == false {
@@ -128,6 +128,7 @@ struct XteinkList: View {
     let model: LibraryModel
     private var store: XteinkStore { model.xteink }
     @State private var manage = false
+    @State private var deviceSettings = false
 
     var body: some View {
         List {
@@ -139,13 +140,20 @@ struct XteinkList: View {
             }
             if let list = store.list {
                 Section {
-                    Button { manage = true } label: {
-                        Label(list.devices.isEmpty ? "Set up your reader" : "Manage reader", systemImage: "book.closed")
+                    if list.devices.isEmpty || list.devices.contains(where: { $0.lastUsedAt == nil }) {
+                        Button { manage = true } label: {
+                            Label(list.devices.isEmpty ? "Set up your reader" : "Continue setup", systemImage: "book.closed")
+                        }
+                    }
+                    if !list.devices.isEmpty {
+                        Button { deviceSettings = true } label: {
+                            Label("Manage device", systemImage: "gearshape")
+                        }
                     }
                     if let last = list.devices.compactMap({ $0.lastUsedAt }).max() {
                         LastAccess(value: last)
                     } else if !list.devices.isEmpty {
-                        Text("Waiting for first catalog access").foregroundStyle(.secondary)
+                        Text("Open Paper Drive on your Xteink to finish setup.").foregroundStyle(.secondary)
                     }
                 } footer: {
                     Text("On your reader, open Paper Drive over Wi-Fi. Choose an article or download the collection as one book. Removing an article here keeps downloaded copies.")
@@ -185,7 +193,8 @@ struct XteinkList: View {
         }
         .navigationTitle("Xteink")
         .libraryBackSwipe()
-        .navigationDestination(isPresented: $manage) { XteinkSetup(model: model) }
+        .navigationDestination(isPresented: $manage) { XteinkSetup(model: model, fromList: true) }
+        .navigationDestination(isPresented: $deviceSettings) { XteinkSetup(model: model, fromList: true, managing: true) }
         .task { await store.refresh(model.account) }
         .refreshable { await store.refresh(model.account) }
         .safeAreaInset(edge: .bottom) { XteinkNotice(model: model) }
@@ -203,6 +212,12 @@ private struct LastAccess: View {
 
 private struct XteinkSetup: View {
     let model: LibraryModel
+    let fromList: Bool
+    var managing = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var timedOut = false
+    @State private var help = false
+    @State private var retry = 0
     @State private var credential: DeviceCredential?
     @State private var busy = false
     @State private var issue: String?
@@ -213,66 +228,147 @@ private struct XteinkSetup: View {
     private var store: XteinkStore { model.xteink }
     private var devices: [ReaderList.Device] { store.list?.devices ?? [] }
 
+    private var target: ReaderList.Device? {
+        if let credential { return devices.first { $0.id == credential.id } }
+        return devices.first { $0.lastUsedAt == nil } ?? devices.first
+    }
+    private var verified: Bool { target?.lastUsedAt != nil }
+    private var settingsOnly: Bool { managing && credential == nil }
+    private var pollID: String? {
+        guard phase == .active, !settingsOnly, !verified, !busy,
+              let id = credential?.id ?? target?.id else { return nil }
+        return id + "-\(retry)"
+    }
+
     var body: some View {
         Form {
-            #if DEBUG
-            if model.account.server.scheme == "http" {
-                Section { Label("Local demo. This address only works on the simulator and Mac.", systemImage: "info.circle") }
+            if settingsOnly {
+                management
+            } else if verified {
+                success
+            } else {
+                instructions
+                if credential != nil || target != nil { verification }
             }
-            #endif
-            Section("1. On your Xteink") {
-                Text("Connect to Wi-Fi. Open OPDS Servers and choose Add server. If your current firmware has this option, use it as is.")
-                DisclosureGroup("Using CrossPoint?") {
-                    Text("Go to Settings → Connectivity → OPDS Servers.")
-                }
-            }
-            Section {
-                field("Name", "Paper Drive")
-                field("Server address", model.account.server.appendingPathComponent("api/opds").absoluteString)
-                field("Account", "xteink")
-                if let credential {
-                    field("Device password", credential.password, secret: true)
-                    Button(reveal ? "Hide password" : "Show password") { reveal.toggle() }
-                    Text("Enter this password on your reader now. It can’t be shown again after you leave setup.").font(.footnote)
-                } else if devices.isEmpty {
-                    Button("Create device password") { run(.create) }.disabled(busy)
-                } else {
-                    Text("Use the password you saved earlier, or replace it below.").font(.footnote)
-                }
-            } header: { Text("2. Enter these details") } footer: {
-                Text("This password only allows access to your Xteink list. Use a trusted network.")
-            }
-            Section("3. Open Paper Drive on your reader") {
-                if devices.isEmpty { Text("Create your device password first.") }
-                ForEach(devices) { device in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(device.label).font(.headline)
-                        if let last = device.lastUsedAt {
-                            Label("Catalog accessed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                            LastAccess(value: last)
-                        } else { Text("Waiting for first catalog access…").foregroundStyle(.secondary) }
-                        Button("Manage password") { selected = device }.disabled(busy)
-                    }
-                }
-                Button("Refresh access status") { Task { await store.refresh(model.account) } }
-                if busy { ProgressView() }
-                if let problem = issue ?? store.problem { Text(problem).foregroundStyle(.red) }
-            }
+            if busy { ProgressView("Updating reader…") }
+            if let issue { Text(issue).foregroundStyle(.red) }
         }
-        .navigationTitle("Reader setup").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(settingsOnly ? "Manage device" : "Reader setup")
+        .navigationBarTitleDisplayMode(.inline)
         .libraryBackSwipe()
         .onChange(of: phase) { _, state in if state != .active { reveal = false } }
-        .task {
-            for _ in 0..<30 {
-                do { try await Task.sleep(for: .seconds(6)) } catch { return }
-                if phase == .active && !busy && store.problem == nil && devices.contains(where: { $0.lastUsedAt == nil }) {
-                    await store.refresh(model.account)
+        .sensoryFeedback(.success, trigger: verified) { _, value in value && !settingsOnly }
+        .task(id: pollID) {
+            guard pollID != nil else { return }
+            timedOut = false
+            for attempt in 0...30 {
+                if attempt > 0 {
+                    do { try await Task.sleep(for: .seconds(6)) } catch { return }
                 }
+                guard !Task.isCancelled else { return }
+                await store.refresh(model.account)
+                if verified || Task.isCancelled { return }
+                if store.problem != nil { break }
             }
+            timedOut = true
         }
         .confirmationDialog("The current password will stop working immediately.", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), titleVisibility: .visible, presenting: selected) { device in
             Button("Replace password", role: .destructive) { run(.replace, id: device.id) }
             Button("Disconnect reader", role: .destructive) { run(.disconnect, id: device.id) }
+        }
+    }
+
+    @ViewBuilder private var management: some View {
+        ForEach(devices) { device in
+            Section(device.label) {
+                if let last = device.lastUsedAt { LastAccess(value: last) }
+                else { Text("Setup incomplete").foregroundStyle(.secondary) }
+                Button("Manage password") { selected = device }.disabled(busy)
+            }
+        }
+        Section {
+            Text("Replace a lost password or disconnect a reader you no longer use. Neither action removes your list or downloaded books.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var instructions: some View {
+        #if DEBUG
+        if model.account.server.scheme == "http" {
+            Section { Label("Local demo. This address only works on the simulator and Mac.", systemImage: "info.circle") }
+        }
+        #endif
+        Section("1. On your Xteink") {
+            Text("Connect to Wi-Fi. Open OPDS Servers and choose Add server. If your current firmware has this option, use it as is.")
+            DisclosureGroup("Using CrossPoint?") {
+                Text("Go to Settings → Connectivity → OPDS Servers.")
+            }
+        }
+        Section {
+            field("Name", "Paper Drive")
+            field("Server address", model.account.server.appendingPathComponent("api/opds").absoluteString)
+            field("Account", "xteink")
+            if let credential {
+                field("Device password", credential.password, secret: true)
+                Button(reveal ? "Hide password" : "Show password") { reveal.toggle() }
+                Text("Enter this password on your reader now. It can’t be shown again after you leave setup.").font(.footnote)
+            } else if devices.isEmpty {
+                Button("Create device password") { run(.create) }.disabled(busy)
+            } else {
+                Text("Use the password you saved earlier. If you lost it, go back to your Xteink list and choose Manage device.").font(.footnote)
+            }
+        } header: { Text("2. Enter these details") } footer: {
+            Text("This password only allows access to your Xteink list. Use a trusted network.")
+        }
+    }
+
+    private var verification: some View {
+        Section("3. Verify your connection") {
+            if timedOut {
+                Label(store.problem == nil ? "Still waiting for your reader?" : "Couldn’t check your connection", systemImage: "wifi.exclamationmark")
+                    .font(.headline)
+                checklist
+                Button("Check again") { retry += 1 }
+            } else {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Waiting for your Xteink…").font(.headline)
+                }
+                Text("On your Xteink, save the server. Then open Paper Drive from your OPDS library.")
+                Text("Keep this screen open. We’ll confirm automatically when your reader connects.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                DisclosureGroup("Having trouble connecting?", isExpanded: $help) { checklist }
+            }
+        }
+    }
+
+    @ViewBuilder private var checklist: some View {
+        Text("Check that your Xteink is connected to Wi-Fi and your iPhone is online.")
+        Text("Check the server address, account and device password against step 2.")
+        Text("On your Xteink, reopen Paper Drive from OPDS Servers.")
+    }
+
+    private var success: some View {
+        Section {
+            VStack(spacing: 14) {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(.green)
+                    .accessibilityHidden(true)
+                Text("Your Xteink is connected!").font(.title2.bold())
+                if let items = store.list?.items, !items.isEmpty {
+                    Text("Choose an article on your reader to download it.")
+                    let minutes = items.compactMap(\.minutes).reduce(0, +)
+                    Text("\(items.count) \(items.count == 1 ? "article" : "articles")" + (minutes > 0 ? " · \(minutes) min" : ""))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    Text("Choose Add to Xteink in an article’s menu to start your reading list.")
+                }
+                Button("View reading list") {
+                    if fromList { dismiss() }
+                    else { store.showSetup = false; store.showList = true }
+                }.buttonStyle(.borderedProminent)
+                Button("Done") { dismiss() }.buttonStyle(.borderless)
+            }
+            .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 16)
         }
     }
 
@@ -307,6 +403,7 @@ private struct XteinkSetup: View {
                 copied = nil
                 reveal = false
                 await store.refresh(model.account)
+                if action == .disconnect && devices.isEmpty { dismiss() }
             } catch { issue = error.localizedDescription }
         }
     }
