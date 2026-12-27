@@ -59,6 +59,11 @@ struct LibrarySettingsView: View {
                 }
 
                 if model.syncEnabled {
+                    Section("E-readers") {
+                        NavigationLink { XteinkList(model: model) } label: {
+                            Label("Xteink", systemImage: "book.closed")
+                        }
+                    }
                     Section("Sync") {
                         LabeledContent("Pending changes", value: String(model.pendingChanges))
                             .accessibilityIdentifier("syncPending")

@@ -60,7 +60,13 @@ private struct AccountReader: View {
     private var downloadGeneration = UUID()
     var removingDownloads = false
     private let accountNamespace: String
-    private var account: NativeAuthSession
+    private(set) var account: NativeAuthSession
+    let xteink = XteinkStore()
+
+    func remoteID(_ localID: String) -> String? {
+        try? library?.articleServerID(localID)
+    }
+
     private var deletionTimer: Task<Void, Never>?
     private(set) var pendingDeletions: [PendingArticleDeletion] = []
     private var scheduledSync: Task<Void, Never>?
@@ -222,6 +228,7 @@ private struct AccountReader: View {
             await download(article, refreshContent: importedIDs.contains(article.id))
         }
         await synchronize()
+        if syncEnabled && available { await xteink.refresh(account) }
     }
 
     func removeDownloads() -> Bool {

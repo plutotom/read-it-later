@@ -277,6 +277,7 @@ struct ReaderView: View {
         .alert("Could not update note", isPresented: Binding(get: { noteError != nil && !editingNote }, set: { if !$0 { noteError = nil } })) {
             Button("OK") { noteError = nil }
         } message: { Text(noteError ?? "") }
+        .modifier(XteinkFeedback(model: model))
         .sheet(item: $tagTarget) { article in
             ArticleTagsSheet(article: article, model: model)
         }
@@ -416,7 +417,7 @@ struct ReaderView: View {
 
     private var chromeContext: ReaderActionCatalog.Context {
         let article = article
-        return ReaderActionCatalog.Context(
+        var context = ReaderActionCatalog.Context(
             isWebView: isWebView,
             canSwitchView: originalWebsiteURL != nil,
             isFavorite: article?.isFavorite ?? false,
@@ -431,6 +432,8 @@ struct ReaderView: View {
             showSavedVersions: model.syncEnabled,
             preparingAudio: preparingAudio
         )
+        if model.syncEnabled { context.xteinkTitle = model.xteink.title(model.remoteID(id)) }
+        return context
     }
 
     private func handleChromeAction(_ kind: ReaderActionCatalog.Kind) {
@@ -443,6 +446,8 @@ struct ReaderView: View {
             showingHighlights = true
         case .favorite:
             model.mutate { try $0.toggleFavorite(id: id) }
+        case .xteink:
+            Task { await model.xteink.toggle(localID: id, model: model) }
         case .tags:
             tagTarget = article
         case .archive:

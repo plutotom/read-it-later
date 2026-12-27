@@ -126,12 +126,19 @@ struct LibraryView: View {
                     archivedToUndo = nil
                 }
             }
+            .modifier(XteinkFeedback(model: model, active: openReaderID == nil))
             .sheet(item: $tagTarget) { article in
                 ArticleTagsSheet(article: article, model: model)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Settings", systemImage: "gearshape") { settings = true }
+                }
+                if model.syncEnabled {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Xteink list", systemImage: "book.closed") { model.xteink.showList = true }
+                            .accessibilityIdentifier("xteinkList")
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if #available(iOS 26, *) {
@@ -434,6 +441,11 @@ struct LibraryView: View {
         let favorite = ArticleSwipeAction.favorite(for: article)
         Button { model.mutate { try $0.toggleFavorite(id: article.id) } } label: {
             Label(favorite.accessibilityLabel, systemImage: favorite.systemImage)
+        }
+        if model.syncEnabled {
+            Button { Task { await model.xteink.toggle(localID: article.id, model: model) } } label: {
+                Label(model.xteink.title(model.remoteID(article.id)), systemImage: "book.closed")
+            }.disabled(model.xteink.writing)
         }
         Button { tagTarget = article } label: { Label("Edit tags", systemImage: "tag") }
         let archive = ArticleSwipeAction.archive(for: article)

@@ -1,8 +1,16 @@
 # Read It Later on Xteink
 
-Use [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader/blob/develop/USER_GUIDE.md) with OPDS support. The reader downloads books when you select them. Connecting to Wi-Fi alone does not start a sync.
+If your stock Xteink has an OPDS Servers option, start there. [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader/blob/develop/USER_GUIDE.md) is optional. Your firmware must support OPDS 1.x, EPUB downloads and HTTP Basic authentication. The reader downloads books when you select them. Connecting to Wi-Fi alone does not start a sync.
 
-## Set up once
+## Paper Drive on iPhone
+
+1. In the library or reader, choose **Add to Xteink** from the article menu. The article needs to have synced with your account. Adding and removing items requires an internet connection. Local iPhone tags are separate.
+2. Choose **Set up reader**. You can also open the book icon in the library toolbar or **Settings → E-readers → Xteink**.
+3. Choose **Create device password**. On the Xteink, join Wi-Fi, add an OPDS server, and enter the name, address, account and password shown on the phone. The password is visible only during setup. A localhost demo address is for simulator testing only.
+4. Open **Paper Drive** on the reader. The iPhone checks for the first authenticated request for three minutes. Use **Refresh access status** to check later. Last access does not confirm a completed download.
+5. Choose one article or the collection on the reader. To change a password or revoke access, choose **Manage reader → Manage password**. Both actions immediately invalidate the previous password. Your list and downloaded copies remain.
+
+## Alternative setup on the web
 
 1. In Read It Later API key settings choose **Xteink / OPDS**, label the device, and generate a key. Copy it while it is visible. Keep it out of URLs and screenshots.
 2. In CrossPoint save your home Wi-Fi. For travel, enable Personal Hotspot and Maximize Compatibility on your iPhone and save that network too.

@@ -30,10 +30,48 @@ type Entry = {
   updatedAt: Date;
   publishedAt: Date | null;
 };
+const bytes = sql<number>`octet_length(${a.content})`.mapWith(Number);
+const missing = sql<boolean>`(btrim(${a.content}) = '' or ${a.content} like 'Content extraction failed for %')`;
+const maxBytes = 4000000;
+const maxChapters = 100;
+function digestProblem(count: number, size: number, invalid: boolean) {
+  if (count > maxChapters || size > maxBytes)
+    return "This collection is too large for one book. Download individually or shorten the list.";
+  if (invalid)
+    return "Remove articles without readable text to download the collection.";
+  return null;
+}
+export async function readerList(user: string) {
+  const items = await db
+    .select({
+      id: a.id,
+      title: sql<string>`left(${a.title},200)`,
+      minutes: a.readingTime,
+      missing,
+      bytes,
+    })
+    .from(a)
+    .where(queue(user))
+    .orderBy(...order);
+  return {
+    items: items.map(({ id, title, minutes, missing }) => ({
+      id,
+      title,
+      minutes,
+      missing,
+    })),
+    problem: digestProblem(
+      items.length,
+      items.reduce((sum, i) => sum + i.bytes, 0),
+      items.some((i) => i.missing),
+    ),
+  };
+}
 export function catalog(
   rows: Entry[],
   cursor: string | null,
   next: string | null,
+  includeDigest = true,
 ) {
   const updated = new Date(
     Math.max(0, ...rows.map((r) => r.updatedAt.getTime())),
@@ -41,7 +79,7 @@ export function catalog(
   const href = (c: string | null) =>
     "/api/opds" + (c ? "?cursor=" + encodeURIComponent(c) : "");
   const entries =
-    cursor || !rows.length
+    !includeDigest || cursor || !rows.length
       ? rows
       : [
           {
@@ -82,12 +120,26 @@ export async function feed(user: string, cursor: string | null) {
     .orderBy(...order)
     .limit(26);
   const last = rows[24];
+  let includeDigest = false;
+  if (!cursor && rows.length) {
+    const [summary] = await db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        size: sql<number>`sum(${bytes})`.mapWith(Number),
+        invalid: sql<boolean>`bool_or(${missing})`,
+      })
+      .from(a)
+      .where(queue(user));
+    includeDigest =
+      !!summary && !digestProblem(summary.count, summary.size, summary.invalid);
+  }
   return deviceResponse(
     200,
     catalog(
       rows.slice(0, 25),
       cursor,
       last && rows.length > 25 ? encodeCursor(last) : null,
+      includeDigest,
     ),
     { "Content-Type": mime + ";charset=utf-8" },
   );
@@ -111,7 +163,8 @@ export async function download(user: string, file: string) {
         })
         .from(a)
         .where(where);
-      if (size && (size.bytes > 4000000 || size.count > 100)) return null;
+      if (size && (size.bytes > maxBytes || size.count > maxChapters))
+        return null;
       return tx
         .select({
           ...fields,
@@ -138,7 +191,7 @@ export async function download(user: string, file: string) {
       422,
       "An article has no readable content. Re-extract or remove it.",
     );
-  if (data.length > 4000000) return deviceResponse(413);
+  if (data.length > maxBytes) return deviceResponse(413);
   const name = digest
     ? "read-it-later-digest"
     : first.title.replace(/[^a-z0-9]+/gi, "-").slice(0, 60) +

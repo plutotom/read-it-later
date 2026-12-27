@@ -132,3 +132,62 @@ public struct NativeAuthClient: NativeAuthAPI {
         }
     }
 }
+
+public struct ReaderList: Decodable, Sendable {
+    public struct Item: Decodable, Identifiable, Sendable {
+        public let id, title: String
+        public let minutes: Int?
+        public let missing: Bool
+    }
+    public struct Device: Decodable, Identifiable, Sendable {
+        public let id, label: String
+        public let lastUsedAt: String?
+    }
+    public let items: [Item]
+    public let devices: [Device]
+    public let problem: String?
+}
+
+public enum ReaderCommand: String, Sendable { case add, remove, create, replace, disconnect }
+
+public struct DeviceCredential: Decodable, Sendable {
+    public let id: String
+    public let password: String
+}
+
+public enum DeviceRequestError: LocalizedError {
+    case tagLimit, missing, unavailable
+    public var errorDescription: String? {
+        switch self {
+        case .tagLimit: "This article has 20 tags. Remove a tag in the web library first."
+        case .missing: "This item is no longer available. Refresh your list."
+        case .unavailable: "Couldn’t reach your Xteink list. Check your connection and try again."
+        }
+    }
+}
+
+extension NativeAuthClient {
+    public func readerRequest<T: Decodable & Sendable>(_ type: T.Type, account: NativeAuthSession,
+                                                        action: ReaderCommand? = nil, id: String? = nil) async throws -> T {
+        guard account.server == server, account.expiresAt > Date() else { throw NativeAuthError.unauthorized }
+        var request = URLRequest(url: server.appendingPathComponent("api/native/xteink"))
+        request.setValue("Bearer \(account.token)", forHTTPHeaderField: "Authorization")
+        if let action {
+            var body = ["action": action.rawValue]
+            body["id"] = id
+            request.httpMethod = "POST"
+            request.httpBody = try JSONEncoder().encode(body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw DeviceRequestError.unavailable }
+        switch http.statusCode {
+        case 200: return try JSONDecoder().decode(T.self, from: data)
+        case 401: throw NativeAuthError.unauthorized
+        case 404 where action != nil: throw DeviceRequestError.missing
+        case 409: throw DeviceRequestError.tagLimit
+        case 429: throw NativeAuthError.throttled
+        default: throw DeviceRequestError.unavailable
+        }
+    }
+}

@@ -38,6 +38,21 @@ final class NativeAuthTests: XCTestCase {
         return NativeAuthClient(server: server, configuration: config)
     }
 
+    func testReaderListUsesSessionAndDecodesReadiness() async throws {
+        let api = client { request in
+            XCTAssertEqual(request.url?.path, "/api/native/xteink")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer signed")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            return (200, [:], Data(#"{"items":[{"id":"a","title":"Example","minutes":3,"missing":false}],"devices":[],"problem":null}"#.utf8))
+        }
+        let user = NativeAuthUser(id: "u", name: "User", email: "u@example.invalid")
+        let account = NativeAuthSession(user: user, token: "signed", expiresAt: .distantFuture, server: api.server)
+        let list = try await api.readerRequest(ReaderList.self, account: account, action: .add, id: "a")
+        XCTAssertEqual(list.items.first?.title, "Example")
+        XCTAssertNil(list.problem)
+    }
+
     func testLoginUsesSignedHeaderAndVerifiesServerIdentityBeforeReturningSession() async throws {
         let signed = String(repeating: "s", count: 43) + ".signature"
         let api = client { request in

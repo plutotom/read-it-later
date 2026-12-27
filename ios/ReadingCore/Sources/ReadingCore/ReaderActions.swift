@@ -4,7 +4,7 @@ import Foundation
 public struct ReaderActionCatalog: Equatable, Sendable {
     public enum Kind: String, Sendable {
         case listen, notes, share, more
-        case switchView, favorite, tags, archive, delete
+        case switchView, favorite, tags, xteink, archive, delete
         case highlights, largerText, smallerText
         case viewOriginalSite, savedVersions
     }
@@ -34,6 +34,7 @@ public struct ReaderActionCatalog: Equatable, Sendable {
         public var canShare: Bool
         public var showSavedVersions: Bool
         public var preparingAudio: Bool
+        public var xteinkTitle: String? = nil
 
         public init(
             isWebView: Bool,
@@ -91,7 +92,7 @@ public struct ReaderActionCatalog: Equatable, Sendable {
     }
 
     private static func organize(_ context: Context) -> [Item] {
-        [
+        var items = [
             Item(
                 kind: .favorite,
                 title: context.isFavorite ? "Remove from Favorites" : "Favorite",
@@ -129,6 +130,12 @@ public struct ReaderActionCatalog: Equatable, Sendable {
                 disabled: false
             ),
         ]
+        if let title = context.xteinkTitle {
+            items.insert(Item(kind: .xteink, title: title, systemImage: "book.closed",
+                              accessibilityLabel: title, accessibilityIdentifier: "readerXteink",
+                              isDestructive: false, disabled: false), at: 1)
+        }
+        return items
     }
 
     private static func reading(_ context: Context) -> [Item] {

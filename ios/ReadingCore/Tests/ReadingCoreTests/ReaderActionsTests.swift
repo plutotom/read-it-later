@@ -33,6 +33,15 @@ final class ReaderActionsTests: XCTestCase {
         )
     }
 
+    func testXteinkActionReflectsMembershipOnlyWhenEnabled() {
+        var state = context()
+        XCTAssertFalse(ReaderActionCatalog.overflowItems(for: state).contains { $0.kind == .xteink })
+        for title in ["Add to Xteink", "Remove from Xteink list"] {
+            state.xteinkTitle = title
+            XCTAssertEqual(ReaderActionCatalog.overflowItems(for: state).first { $0.kind == .xteink }?.title, title)
+        }
+    }
+
     func testToolbarPutsListenNotesShareAndMoreInReach() {
         XCTAssertEqual(
             ReaderActionCatalog.toolbar(for: context()).map(\.kind),

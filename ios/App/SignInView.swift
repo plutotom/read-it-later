@@ -17,7 +17,7 @@ struct SignInView: View {
             Form {
                 Section {
                     Text("A little space to read.").font(.title2.bold())
-                    Text("Sign in with your web account. Your downloaded library stays on this iPhone; web sync is coming next.").foregroundStyle(.secondary)
+                    Text("Sign in with your web account. Your library syncs across devices. Downloaded articles stay available offline.").foregroundStyle(.secondary)
                 }
                 Section("Your account") {
                     TextField("Email", text: $email).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("authEmail")
