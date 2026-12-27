@@ -62,14 +62,18 @@ export type ListArticlesResult = {
 };
 
 // Opaque cursor encodes (createdAt, id) of the last returned row.
-function encodeCursor(article: Article): string {
+export function encodeCursor(
+  article: Pick<Article, "createdAt" | "id">,
+): string {
   return Buffer.from(
     `${article.createdAt.toISOString()}|${article.id}`,
     "utf8",
   ).toString("base64url");
 }
 
-function decodeCursor(cursor: string): { createdAt: Date; id: string } | null {
+export function decodeCursor(
+  cursor: string,
+): { createdAt: Date; id: string } | null {
   try {
     const decoded = Buffer.from(cursor, "base64url").toString("utf8");
     const sep = decoded.lastIndexOf("|");
@@ -510,4 +514,30 @@ export async function listTags(
   `);
 
   return Array.from(rows).map((r) => ({ tag: r.tag, count: Number(r.count) }));
+}
+
+// Serialize membership changes so two devices adding different tags cannot lose an edit.
+export async function setArticleTag(
+  db: Database,
+  userId: string,
+  articleId: string,
+  tag: string,
+  enabled: boolean,
+) {
+  return db.transaction(async (tx) => {
+    const where = and(eq(articles.userId, userId), eq(articles.id, articleId));
+    const [row] = await tx
+      .select({ tags: articles.tags })
+      .from(articles)
+      .where(where)
+      .for("update");
+    if (!row) return null;
+    const tags = row.tags ?? [];
+    if (tags.includes(tag) === enabled)
+      return { articleId, tags, changed: false };
+    if (enabled && tags.length >= 20) return "full" as const;
+    const next = enabled ? [...tags, tag] : tags.filter((t) => t !== tag);
+    await tx.update(articles).set({ tags: next }).where(where);
+    return { articleId, tags: next, changed: true };
+  });
 }

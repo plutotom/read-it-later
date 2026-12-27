@@ -31,15 +31,17 @@ export const apiKeyRouter = createTRPCRouter({
     .input(
       z.object({
         label: z.string().min(1).max(100),
-        accessLevel: z.enum(["read", "readwrite"]).default("readwrite"),
+        accessLevel: z.enum(["read", "readwrite", "opds"]).default("readwrite"),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const rawKey = generateApiKey();
       const scopes =
-        input.accessLevel === "read"
-          ? [...READ_ONLY_SCOPES]
-          : [...READ_WRITE_SCOPES];
+        input.accessLevel === "opds"
+          ? ["opds:read"]
+          : input.accessLevel === "read"
+            ? [...READ_ONLY_SCOPES]
+            : [...READ_WRITE_SCOPES];
 
       const [created] = await ctx.db
         .insert(apiKeys)

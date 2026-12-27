@@ -7,7 +7,7 @@
 // the `@read-it-later/core/mcp` subpath — plain API-client consumers (Raycast)
 // import `@read-it-later/core` and never load the SDK.
 import { ApiError } from "./client.js";
-import { ADD_ARTICLE_DESCRIPTION, ADD_TO_PARA_DESCRIPTION, GET_ARTICLE_CONTENT_DESCRIPTION, LIST_PARA_EXPORTS_DESCRIPTION, LIST_TAGS_DESCRIPTION, REMOVE_FROM_PARA_DESCRIPTION, SEARCH_ARTICLES_DESCRIPTION, SHARE_ARTICLE_DESCRIPTION, UPDATE_ARTICLE_DESCRIPTION, addArticleShape, addToParaShape, getArticleContentShape, listParaExportsShape, listTagsShape, removeFromParaShape, searchArticlesShape, shareArticleShape, updateArticleShape, } from "./prompts.js";
+import { ADD_ARTICLE_DESCRIPTION, ADD_TO_PARA_DESCRIPTION, GET_ARTICLE_CONTENT_DESCRIPTION, LIST_PARA_EXPORTS_DESCRIPTION, LIST_TAGS_DESCRIPTION, REMOVE_FROM_PARA_DESCRIPTION, SEARCH_ARTICLES_DESCRIPTION, SHARE_ARTICLE_DESCRIPTION, UPDATE_ARTICLE_DESCRIPTION, deviceArticleShape, deviceListShape, addArticleShape, addToParaShape, getArticleContentShape, listParaExportsShape, listTagsShape, removeFromParaShape, searchArticlesShape, shareArticleShape, updateArticleShape, } from "./prompts.js";
 /** Cap returned article text so a long article doesn't blow up the model context. */
 const MAX_CONTENT_CHARS = 20000;
 function ok(data) {
@@ -20,7 +20,46 @@ function fail(error) {
     return { content: [{ type: "text", text: message }], isError: true };
 }
 export function registerTools(server, client) {
-    server.tool("add_article", ADD_ARTICLE_DESCRIPTION, addArticleShape, async (input) => {
+    for (const queued of [true, false]) {
+        server.tool(queued ? "send_to_xteink" : "remove_from_xteink", queued
+            ? "Queue an existing article for manual Xteink download."
+            : "Remove from the Xteink queue without deleting the article.", deviceArticleShape, async ({ articleId }) => {
+            try {
+                return ok({
+                    ...(await client.setArticleTag(articleId, "xteink", queued)),
+                    queued,
+                });
+            }
+            catch (e) {
+                return fail(e);
+            }
+        });
+    }
+    server.tool("list_xteink_queue", "List articles queued for Xteink, including archived articles.", deviceListShape, async ({ limit = 25, cursor }) => {
+        try {
+            const { data, nextCursor } = await client.listArticles({
+                tag: "xteink",
+                limit,
+                cursor,
+            });
+            return ok({
+                data: data.map(({ id, title, url, author, readingTime, createdAt }) => ({
+                    id,
+                    title,
+                    url,
+                    author,
+                    readingTime,
+                    createdAt,
+                })),
+                nextCursor,
+            });
+        }
+        catch (e) {
+            return fail(e);
+        }
+    });
+    server.tool("add_article", ADD_ARTICLE_DESCRIPTION +
+        " Include xteink in tags to queue for CrossPoint.", addArticleShape, async (input) => {
         try {
             if (!input.url && !(input.title && input.content)) {
                 return fail(new Error("Provide a url, or a title and content for a manual entry."));
@@ -99,7 +138,8 @@ export function registerTools(server, client) {
             return fail(error);
         }
     });
-    server.tool("update_article", UPDATE_ARTICLE_DESCRIPTION, updateArticleShape, async (input) => {
+    server.tool("update_article", UPDATE_ARTICLE_DESCRIPTION +
+        " Tags replace all current tags. Use send_to_xteink or remove_from_xteink for queue changes.", updateArticleShape, async (input) => {
         try {
             const update = {};
             if (input.tags !== undefined)

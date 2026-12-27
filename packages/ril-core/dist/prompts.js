@@ -11,6 +11,11 @@
 //   - a `*Shape` ZodRawShape (plain object of zod types), ready to pass to the
 //     MCP SDK's `server.tool(name, description, shape, handler)`.
 import { z } from "zod";
+export const deviceArticleShape = { articleId: z.string().uuid() };
+export const deviceListShape = {
+    limit: z.number().int().min(1).max(50).optional(),
+    cursor: z.string().optional(),
+};
 // ---- add_article ----------------------------------------------------------
 /**
  * The content-formatting guidance is the most important prompt in the system:

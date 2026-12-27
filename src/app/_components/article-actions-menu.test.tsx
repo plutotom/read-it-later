@@ -6,10 +6,17 @@ import type { Article } from "~/types/article";
 
 const state = vi.hoisted(() => ({
   setRead: vi.fn(),
+  device: vi.fn(),
   isPending: false,
   paraEnabled: true,
 }));
 
+vi.mock("~/trpc/react", () => ({
+  api: {
+    useUtils: () => ({}),
+    article: { setXteink: { useMutation: () => ({ mutate: state.device }) } },
+  },
+}));
 vi.mock("~/hooks/use-para-enabled", () => ({
   useParaEnabled: () => ({
     paraEnabled: state.paraEnabled,
@@ -150,4 +157,17 @@ it("marks a read article as unread from the menu", async () => {
     actionLabel("Mark as unread")?.click();
   });
   expect(state.setRead).toHaveBeenCalledWith("article-1", false);
+});
+
+it("queues and removes articles without replacing tags", async () => {
+  for (const queued of [false, true]) {
+    await mount({ tags: queued ? ["other", "xteink"] : ["other"] });
+    await act(async () => {
+      actionLabel(queued ? "Remove from Xteink" : "Send to Xteink")?.click();
+    });
+    expect(state.device).toHaveBeenLastCalledWith({
+      articleId: article.id,
+      queued: !queued,
+    });
+  }
 });

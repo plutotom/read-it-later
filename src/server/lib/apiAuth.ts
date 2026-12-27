@@ -42,8 +42,12 @@ export async function authenticateApiRequest(
   authHeader: string | null,
   requiredScope: string,
 ): Promise<ApiAuthResult> {
-  const token = extractBearerToken(authHeader);
-
+  return authenticateKey(extractBearerToken(authHeader), requiredScope);
+}
+export async function authenticateKey(
+  token: string | null,
+  requiredScope: string,
+): Promise<ApiAuthResult> {
   if (!token) {
     return { ok: false, status: 401 };
   }

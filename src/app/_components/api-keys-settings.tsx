@@ -16,7 +16,7 @@ import { Copy, Check, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "~/hooks/use-toast";
 import { useParaEnabled } from "~/hooks/use-para-enabled";
 
-type AccessLevel = "read" | "readwrite";
+type AccessLevel = "read" | "readwrite" | "opds";
 
 export function ApiKeysSettings() {
   const { paraEnabled } = useParaEnabled();
@@ -182,7 +182,7 @@ export function ApiKeysSettings() {
               )}
             </Button>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant={accessLevel === "readwrite" ? "default" : "outline"}
@@ -201,13 +201,30 @@ export function ApiKeysSettings() {
             >
               Read-only
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={accessLevel === "opds" ? "default" : "outline"}
+              onClick={() => setAccessLevel("opds")}
+            >
+              Xteink / OPDS
+            </Button>
           </div>
           <p className="text-xs text-gray-400">
-            {accessLevel === "readwrite"
-              ? "Can read and modify your library (articles, folders, highlights, notes)."
-              : paraEnabled
-                ? "Can only read your library. Use for the Para e-reader or read-only integrations."
-                : "Can only read your library. Use for read-only integrations."}
+            {accessLevel === "opds" ? (
+              <span className="break-all">
+                Only articles tagged xteink. In CrossPoint use{" "}
+                {typeof window === "undefined" ? "" : window.location.origin}
+                /api/opds with username xteink and the generated key as
+                password.
+              </span>
+            ) : accessLevel === "readwrite" ? (
+              "Can read and modify your library (articles, folders, highlights, notes)."
+            ) : paraEnabled ? (
+              "Can only read your library. Use for the Para e-reader or read-only integrations."
+            ) : (
+              "Can only read your library. Use for read-only integrations."
+            )}
           </p>
         </div>
 
@@ -228,9 +245,11 @@ export function ApiKeysSettings() {
                   <p className="text-sm font-medium text-white">{key.label}</p>
                   <p className="font-mono text-xs text-gray-400">
                     ril_{key.keyPrefix}…{" · "}
-                    {key.scopes.includes("ril:write")
-                      ? "read & write"
-                      : "read-only"}
+                    {key.scopes.includes("opds:read")
+                      ? "Xteink / OPDS"
+                      : key.scopes.includes("ril:write")
+                        ? "read & write"
+                        : "read-only"}
                     {key.revokedAt ? " · revoked" : ""}
                   </p>
                   {key.lastUsedAt && (

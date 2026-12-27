@@ -1,4 +1,11 @@
 import { z } from "zod";
+export declare const deviceArticleShape: {
+    articleId: z.ZodString;
+};
+export declare const deviceListShape: {
+    limit: z.ZodOptional<z.ZodNumber>;
+    cursor: z.ZodOptional<z.ZodString>;
+};
 /**
  * The content-formatting guidance is the most important prompt in the system:
  * the reader renders this HTML verbatim, so structure determines formatting.

@@ -12,6 +12,11 @@
 //     MCP SDK's `server.tool(name, description, shape, handler)`.
 
 import { z } from "zod";
+export const deviceArticleShape = { articleId: z.string().uuid() };
+export const deviceListShape = {
+  limit: z.number().int().min(1).max(50).optional(),
+  cursor: z.string().optional(),
+};
 
 // ---- add_article ----------------------------------------------------------
 

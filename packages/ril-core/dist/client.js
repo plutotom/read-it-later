@@ -61,6 +61,7 @@ export function createClient(config) {
         return (await response.json());
     }
     return {
+        setArticleTag: (id, tag, enabled) => request(`/articles/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`, { method: enabled ? "PUT" : "DELETE" }),
         getMe: () => request("/me"),
         getFolders: () => request("/folders"),
         getTags: () => request("/tags"),

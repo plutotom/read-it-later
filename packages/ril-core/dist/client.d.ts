@@ -34,6 +34,11 @@ export interface RilClient {
     /** List articles (most recent first) or search them. Returns one page. */
     listArticles(params?: ListArticlesParams): Promise<ArticleList>;
     createArticle(body: ArticleCreate): Promise<Article>;
+    setArticleTag(id: string, tag: string, enabled: boolean): Promise<{
+        articleId: string;
+        tags: string[];
+        changed: boolean;
+    }>;
     updateArticle(id: string, body: ArticleUpdate): Promise<Article>;
     deleteArticle(id: string): Promise<void>;
     shareArticle(id: string): Promise<ShareResponse>;

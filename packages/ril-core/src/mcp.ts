@@ -20,6 +20,8 @@ import {
   SEARCH_ARTICLES_DESCRIPTION,
   SHARE_ARTICLE_DESCRIPTION,
   UPDATE_ARTICLE_DESCRIPTION,
+  deviceArticleShape,
+  deviceListShape,
   addArticleShape,
   addToParaShape,
   getArticleContentShape,
@@ -52,9 +54,58 @@ function fail(error: unknown): ToolResult {
 }
 
 export function registerTools(server: McpServer, client: RilClient): void {
+  for (const queued of [true, false]) {
+    server.tool(
+      queued ? "send_to_xteink" : "remove_from_xteink",
+      queued
+        ? "Queue an existing article for manual Xteink download."
+        : "Remove from the Xteink queue without deleting the article.",
+      deviceArticleShape,
+      async ({ articleId }) => {
+        try {
+          return ok({
+            ...(await client.setArticleTag(articleId, "xteink", queued)),
+            queued,
+          });
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    );
+  }
+  server.tool(
+    "list_xteink_queue",
+    "List articles queued for Xteink, including archived articles.",
+    deviceListShape,
+    async ({ limit = 25, cursor }) => {
+      try {
+        const { data, nextCursor } = await client.listArticles({
+          tag: "xteink",
+          limit,
+          cursor,
+        });
+        return ok({
+          data: data.map(
+            ({ id, title, url, author, readingTime, createdAt }) => ({
+              id,
+              title,
+              url,
+              author,
+              readingTime,
+              createdAt,
+            }),
+          ),
+          nextCursor,
+        });
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
   server.tool(
     "add_article",
-    ADD_ARTICLE_DESCRIPTION,
+    ADD_ARTICLE_DESCRIPTION +
+      " Include xteink in tags to queue for CrossPoint.",
     addArticleShape,
     async (input) => {
       try {
@@ -150,7 +201,8 @@ export function registerTools(server: McpServer, client: RilClient): void {
 
   server.tool(
     "update_article",
-    UPDATE_ARTICLE_DESCRIPTION,
+    UPDATE_ARTICLE_DESCRIPTION +
+      " Tags replace all current tags. Use send_to_xteink or remove_from_xteink for queue changes.",
     updateArticleShape,
     async (input) => {
       try {

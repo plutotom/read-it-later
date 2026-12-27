@@ -223,6 +223,32 @@ export function buildOpenApiSpec(baseUrl: string) {
       },
     },
     paths: {
+      "/articles/{id}/tags/{tag}": {
+        parameters: [
+          idParam,
+          {
+            name: "tag",
+            in: "path",
+            required: true,
+            schema: { type: "string", maxLength: 50 },
+          },
+        ],
+        put: {
+          operationId: "addArticleTag",
+          summary: "Add one tag",
+          responses: {
+            200: { description: "Article ID, tags and changed flag" },
+            409: { description: "Tag limit reached" },
+          },
+        },
+        delete: {
+          operationId: "removeArticleTag",
+          summary: "Remove one tag",
+          responses: {
+            200: { description: "Article ID, tags and changed flag" },
+          },
+        },
+      },
       "/me": {
         get: {
           summary: "Identify the current API key",

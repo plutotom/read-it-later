@@ -64,6 +64,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.41.0",
+    "fflate": "0.8.2",
     "install": "^0.13.0",
     "jsdom": "^27.0.0",
     "lucide-react": "^0.544.0",

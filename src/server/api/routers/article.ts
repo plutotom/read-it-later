@@ -13,6 +13,7 @@ import {
   articleReExtractSchema,
 } from "~/schemas/article";
 import {
+  setArticleTag,
   changeArticleQueue,
   undoArticleQueueChange,
   listTags,
@@ -33,6 +34,24 @@ const queueState = z.object({
 });
 
 export const articleRouter = createTRPCRouter({
+  setXteink: protectedProcedure
+    .input(z.object({ articleId, queued: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const result = await setArticleTag(
+        ctx.db,
+        ctx.session.user.id,
+        input.articleId,
+        "xteink",
+        input.queued,
+      );
+      if (!result) throw new TRPCError({ code: "NOT_FOUND" });
+      if (result === "full")
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "Remove a tag first (maximum 20).",
+        });
+      return result;
+    }),
   getAll: protectedProcedure.query(async ({ ctx }) => {
     const { data } = await listArticles(ctx.db, ctx.session.user.id, {
       isArchived: false,
