@@ -266,6 +266,7 @@ struct ReaderView: View {
         .animation(.snappy, value: showSpokenFollowButton)
         .animation(menuAnimation, value: showingMenu)
         .navigationBarTitleDisplayMode(.inline)
+        .libraryBackSwipe()
         .alert("Could not start listening", isPresented: Binding(get: { audioError != nil }, set: { if !$0 { audioError = nil } })) {
             Button("OK") { audioError = nil }
         } message: { Text(audioError ?? "") }
@@ -277,6 +278,7 @@ struct ReaderView: View {
         .alert("Could not update note", isPresented: Binding(get: { noteError != nil && !editingNote }, set: { if !$0 { noteError = nil } })) {
             Button("OK") { noteError = nil }
         } message: { Text(noteError ?? "") }
+        .safeAreaInset(edge: .bottom) { XteinkNotice(model: model) }
         .modifier(XteinkFeedback(model: model))
         .sheet(item: $tagTarget) { article in
             ArticleTagsSheet(article: article, model: model)

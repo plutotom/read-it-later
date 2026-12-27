@@ -2,7 +2,21 @@ import SwiftUI
 import ReadingCore
 
 @MainActor @Observable final class XteinkStore {
-    private(set) var list: ReaderList?
+    private(set) var list: ReaderList? {
+        didSet { members = Set(list?.items.map(\.id) ?? []) }
+    }
+    private var members = Set<String>()
+    func contains(_ id: String?) -> Bool { id.map(members.contains) ?? false }
+
+    struct Notice: Identifiable {
+        let id = UUID()
+        let articleID: String
+        let added: Bool
+        let title: String?
+    }
+    var notice: Notice?
+    private var expiry: Task<Void, Never>?
+
     private(set) var writing = false
     private var revision = 0
     var showList = false
@@ -19,7 +33,7 @@ import ReadingCore
     var undo: (id: String, add: Bool)?
 
     func title(_ id: String?) -> String {
-        list?.items.contains(where: { $0.id == id }) == true ? "Remove from Xteink list" : "Add to Xteink"
+        contains(id) ? "Remove from Xteink list" : "Add to Xteink"
     }
 
     func refresh(_ account: NativeAuthSession) async {
@@ -43,7 +57,7 @@ import ReadingCore
             message = "This article needs to sync first. Check Settings → Sync and try again."
             return
         }
-        let add = list?.items.contains(where: { $0.id == id }) != true
+        let add = !contains(id)
         await change(id, add: add, account: model.account)
     }
 
@@ -52,18 +66,30 @@ import ReadingCore
         writing = true
         revision += 1
         undo = nil
+        let previous = list?.items.first { $0.id == id }
         defer { writing = false }
         do {
             let updated = try await client(for: account).readerRequest(
                 ReaderList.self, account: account, action: add ? .add : .remove, id: id)
             list = updated
             problem = nil
-            undo = (id, !add)
-            if notify {
-                message = add ? (updated.devices.isEmpty
+            expiry?.cancel()
+            notice = nil
+            let key = "xteink.firstAddition." + account.namespace
+            if notify && add && !UserDefaults.standard.bool(forKey: key) {
+                UserDefaults.standard.set(true, forKey: key)
+                undo = (id, false)
+                message = updated.devices.isEmpty
                     ? "Added to your Xteink list. Set up your reader to download over Wi-Fi."
-                    : "Added to your Xteink list. Open the catalog on your reader to download.")
-                    : "Removed from your list. Downloaded copies stay on your reader."
+                    : "Added to your Xteink list. Open the catalog on your reader to download."
+            } else if notify {
+                let item = updated.items.first { $0.id == id } ?? previous
+                notice = Notice(articleID: id, added: add, title: item?.title)
+                expiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 15 : 7)) }
+                    catch { return }
+                    self?.notice = nil
+                }
             }
         } catch {
             if notify || !showList { message = error.localizedDescription }
@@ -78,17 +104,11 @@ struct XteinkFeedback: ViewModifier {
     func body(content: Content) -> some View {
         let store = model.xteink
         content
-            .sheet(isPresented: Binding(get: { active && store.showList }, set: { if active { store.showList = $0 } })) {
-                NavigationStack {
-                    XteinkList(model: model)
-                        .toolbar { Button("Done") { store.showList = false } }
-                }
+            .navigationDestination(isPresented: Binding(get: { active && store.showList }, set: { if active { store.showList = $0 } })) {
+                XteinkList(model: model)
             }
-            .sheet(isPresented: Binding(get: { active && store.showSetup }, set: { if active { store.showSetup = $0 } })) {
-                NavigationStack {
-                    XteinkSetup(model: model)
-                        .toolbar { Button("Done") { store.showSetup = false } }
-                }
+            .navigationDestination(isPresented: Binding(get: { active && store.showSetup }, set: { if active { store.showSetup = $0 } })) {
+                XteinkSetup(model: model)
             }
             .alert("Xteink", isPresented: Binding(get: { active && store.message != nil }, set: { if !$0 { store.message = nil } })) {
                 if store.list?.devices.isEmpty == true && store.undo?.add == false {
@@ -108,8 +128,6 @@ struct XteinkList: View {
     let model: LibraryModel
     private var store: XteinkStore { model.xteink }
     @State private var manage = false
-    @State private var removal: ReaderList.Item?
-    @State private var removed: ReaderList.Item?
 
     var body: some View {
         List {
@@ -135,12 +153,6 @@ struct XteinkList: View {
                 if let problem = list.problem {
                     Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }
-                if let item = removed {
-                    Button("Undo removal of “\(item.title)”") {
-                        removed = nil
-                        Task { await store.change(item.id, add: true, account: model.account, notify: false) }
-                    }.disabled(store.writing)
-                }
                 Section {
                     if list.items.isEmpty {
                         ContentUnavailableView("Your list is empty", systemImage: "book.closed",
@@ -157,7 +169,9 @@ struct XteinkList: View {
                                 }
                             }
                             Spacer()
-                            Button("Remove from list", systemImage: "minus.circle") { removal = item }
+                            Button("Remove from list", systemImage: "minus.circle") {
+                                Task { await store.change(item.id, add: false, account: model.account) }
+                            }
                                 .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(store.writing)
                         }
                     }
@@ -170,17 +184,11 @@ struct XteinkList: View {
             } else if store.problem == nil { ProgressView("Loading your list…") }
         }
         .navigationTitle("Xteink")
+        .libraryBackSwipe()
         .navigationDestination(isPresented: $manage) { XteinkSetup(model: model) }
         .task { await store.refresh(model.account) }
         .refreshable { await store.refresh(model.account) }
-        .confirmationDialog("Remove from your Xteink list?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { item in
-            Button("Remove from list", role: .destructive) {
-                Task {
-                    await store.change(item.id, add: false, account: model.account, notify: false)
-                    if store.problem == nil { removed = item }
-                }
-            }
-        } message: { _ in Text("Downloaded copies stay on your reader.") }
+        .safeAreaInset(edge: .bottom) { XteinkNotice(model: model) }
     }
 }
 
@@ -252,6 +260,7 @@ private struct XteinkSetup: View {
             }
         }
         .navigationTitle("Reader setup").navigationBarTitleDisplayMode(.inline)
+        .libraryBackSwipe()
         .onChange(of: phase) { _, state in if state != .active { reveal = false } }
         .task {
             for _ in 0..<30 {

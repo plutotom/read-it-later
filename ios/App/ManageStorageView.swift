@@ -74,6 +74,7 @@ struct ManageStorageView: View {
         }
         .navigationTitle("Manage storage")
         .navigationBarTitleDisplayMode(.inline)
+        .libraryBackSwipe()
         .safeAreaInset(edge: .bottom) {
             if disabled || setup.storageError != nil || message != nil {
                 VStack(alignment: .leading, spacing: 8) {

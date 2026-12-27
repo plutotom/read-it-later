@@ -90,6 +90,13 @@ struct LibraryView: View {
             .libraryBar {
                 libraryControls(tags: tags, count: articles.count)
             }
+            .navigationDestination(isPresented: $settings) {
+                LibrarySettingsView(model: model) { data in
+                    exportDocument = LibraryExport(data: data)
+                    exportRequested = true
+                    settings = false
+                }
+            }
             .navigationDestination(item: $openReaderID) { readerView(for: $0) }
             .safeAreaInset(edge: .top) {
                 if let feedback = savedFeedback,
@@ -100,6 +107,13 @@ struct LibraryView: View {
                         openReaderID = article.id
                     }) {
                         withAnimation(saveFeedbackAnimation) { savedFeedback = nil }
+                    }
+                    .task(id: feedback.id) {
+                        guard !UIAccessibility.isVoiceOverRunning else { return }
+                        do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                        if savedFeedback?.id == feedback.id {
+                            withAnimation(saveFeedbackAnimation) { savedFeedback = nil }
+                        }
                     }
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
@@ -165,16 +179,10 @@ struct LibraryView: View {
                 Task { await model.download(article, refreshContent: wasAlreadySaved) }
             }
         }
-        .sheet(isPresented: $settings, onDismiss: {
-            if exportRequested {
+        .onChange(of: settings) { _, presented in
+            if !presented && exportRequested {
                 exportRequested = false
                 exporting = true
-            }
-        }) {
-            LibrarySettingsView(model: model) { data in
-                exportDocument = LibraryExport(data: data)
-                exportRequested = true
-                settings = false
             }
         }
         .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .json, defaultFilename: "paper-drive-backup") { result in
@@ -272,8 +280,9 @@ struct LibraryView: View {
                 .allowsHitTesting(false)
                 .padding(.horizontal, 16)
             }
+            XteinkNotice(model: model)
             if let archivedID = archivedToUndo {
-                undoBanner("Archived", systemImage: "archivebox", actionID: "undoArticleArchive") {
+                UndoNotice(title: "Archived", systemImage: "archivebox.fill", detail: model.articles.first { $0.id == archivedID }?.title, actionID: "undoArticleArchive") {
                     if model.mutate({ try $0.setArchived(id: archivedID, archived: false, keepQueuePosition: true) }) {
                         archivedToUndo = nil
                     }
@@ -286,10 +295,10 @@ struct LibraryView: View {
                 .transition(.opacity)
             }
             ForEach(model.pendingDeletions, id: \.articleID) { deletion in
-                undoBanner(
-                    "Deleted",
+                UndoNotice(
+                    title: "Deleted",
                     systemImage: "trash",
-                    detail: model.pendingDeletions.count > 1 ? deletion.articleTitle : nil,
+                    detail: deletion.articleTitle,
                     actionID: "undoArticleDeletion"
                 ) {
                     model.undoDeletion(id: deletion.articleID)
@@ -303,39 +312,6 @@ struct LibraryView: View {
         .padding(.bottom, 8)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: archivedToUndo)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.pendingDeletions.map(\.articleID))
-    }
-
-    private func undoBanner(
-        _ title: LocalizedStringKey,
-        systemImage: String,
-        detail: String? = nil,
-        actionID: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Label(title, systemImage: systemImage)
-                    .font(.subheadline.weight(.medium))
-                if let detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            Button(action: action) {
-                Text("Undo")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
-            .accessibilityIdentifier(actionID)
-            .accessibilityHint(detail ?? "")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 2)
-        .libraryFloatingSurface(radius: 18)
-        .padding(.horizontal, 16)
     }
 
     private func readerView(for id: String) -> some View {
@@ -389,6 +365,12 @@ struct LibraryView: View {
         let progress = model.readingProgress[article.id]
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
+                if model.xteink.contains(model.remoteID(article.id)) {
+                    Image(systemName: "book.closed.fill")
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityLabel("On Xteink list")
+                        .accessibilityIdentifier("xteinkMembership")
+                }
                 if article.isFavorite {
                     Image(systemName: "star.fill").foregroundStyle(.orange).accessibilityLabel("Favorite")
                 }
@@ -514,5 +496,52 @@ extension View {
                         .allowsHitTesting(false)
                 }
         }
+    }
+}
+
+// Keep system interactive pop in charge. A horizontal pan starting in the first
+// 22 points can also go back when a scrollable child took the edge gesture.
+private struct BackSwipeHost: UIViewControllerRepresentable {
+    @Environment(\.dismiss) var dismiss
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        var goBack: (() -> Void)?
+        private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(finish(_:)))
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let host = navigationController?.topViewController else { return }
+            pan.delegate = self
+            pan.cancelsTouchesInView = false
+            host.view.addGestureRecognizer(pan)
+            if let pop = navigationController?.interactivePopGestureRecognizer { pan.require(toFail: pop) }
+        }
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            pan.view?.removeGestureRecognizer(pan)
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            touch.location(in: pan.view).x <= 22
+        }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            let velocity = pan.velocity(in: pan.view)
+            return velocity.x > abs(velocity.y) * 1.5
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        @objc private func finish(_ gesture: UIPanGestureRecognizer) {
+            guard gesture.state == .ended, gesture.translation(in: gesture.view).x > 75,
+                  let nav = navigationController, nav.transitionCoordinator == nil,
+                  nav.topViewController?.view === gesture.view, nav.viewControllers.count > 1 else { return }
+            goBack?()
+        }
+    }
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.goBack = { dismiss() }
+    }
+}
+
+extension View {
+    func libraryBackSwipe() -> some View {
+        background(BackSwipeHost().frame(width: 0, height: 0).allowsHitTesting(false))
     }
 }
