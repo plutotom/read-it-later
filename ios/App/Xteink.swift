@@ -19,6 +19,8 @@ import ReadingCore
 
     private(set) var writing = false
     private var revision = 0
+    private(set) var syncingArticle = false
+    var retryArticle: String?
     var showList = false
     var showSetup = false
     private var api: NativeAuthClient?
@@ -51,18 +53,42 @@ import ReadingCore
     }
 
     func toggle(localID: String, model: LibraryModel) async {
+        guard !writing, !syncingArticle else { return }
+        if let id = model.remoteID(localID) {
+            await change(id, add: !contains(id), account: model.account)
+        } else {
+            await syncAndAdd(localID: localID, model: model)
+        }
+    }
+
+    func syncAndAdd(localID: String, model: LibraryModel) async {
+        guard !syncingArticle, !writing else { return }
+        syncingArticle = true
+        defer { syncingArticle = false }
         undo = nil
-        if model.remoteID(localID) == nil { await model.synchronize() }
+        retryArticle = nil
+        if model.remoteID(localID) == nil {
+            await model.synchronize(waitForCompletion: true)
+            if model.available, model.transientSyncFailure, model.remoteID(localID) == nil {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                await model.synchronize(waitForCompletion: true)
+            }
+        }
+        guard model.available, !Task.isCancelled else { return }
         guard let id = model.remoteID(localID) else {
-            message = "This article needs to sync first. Check Settings → Sync and try again."
+            retryArticle = localID
+            message = model.transientSyncFailure
+                ? "Your article is saved on this iPhone. Check your connection, then retry to sync and add it to Xteink."
+                : model.syncError ?? "Your article hasn’t finished syncing. Retry to sync and add it to Xteink."
             return
         }
-        let add = !contains(id)
-        await change(id, add: add, account: model.account)
+        // Preserve the original add intent if another client queued it during sync.
+        await change(id, add: true, account: model.account)
     }
 
     func change(_ id: String, add: Bool, account: NativeAuthSession, notify: Bool = true) async {
         guard !writing else { return }
+        retryArticle = nil
         writing = true
         revision += 1
         undo = nil
@@ -110,8 +136,22 @@ struct XteinkFeedback: ViewModifier {
             .navigationDestination(isPresented: Binding(get: { active && store.showSetup }, set: { if active { store.showSetup = $0 } })) {
                 XteinkSetup(model: model, fromList: false)
             }
-            .alert("Xteink", isPresented: Binding(get: { active && store.message != nil }, set: { if !$0 { store.message = nil } })) {
-                if store.list?.devices.isEmpty == true && store.undo?.add == false {
+            .overlay(alignment: .top) {
+                if active && store.syncingArticle {
+                    HStack {
+                        ProgressView()
+                        Text("Syncing for Xteink…").font(.subheadline.weight(.medium))
+                    }
+                    .padding(12).libraryFloatingSurface(radius: 18).padding(.top, 6)
+                    .allowsHitTesting(false)
+                }
+            }
+            .alert(store.retryArticle == nil ? "Xteink" : "Couldn’t add to Xteink", isPresented: Binding(get: { active && store.message != nil }, set: { if !$0 { store.message = nil } })) {
+                if let localID = store.retryArticle {
+                    Button("Sync and add") {
+                        Task { await store.syncAndAdd(localID: localID, model: model) }
+                    }
+                } else if store.list?.devices.isEmpty == true && store.undo?.add == false {
                     Button("Set up reader") { store.showSetup = true }
                 } else {
                     Button("View list") { store.showList = true }

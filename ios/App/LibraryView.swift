@@ -263,21 +263,28 @@ struct LibraryView: View {
     private var libraryFeedback: some View {
         VStack(spacing: 6) {
             if model.syncEnabled, model.pendingChanges > 0 || model.syncError != nil {
-                VStack(alignment: .leading, spacing: 3) {
-                    if model.pendingChanges > 0 {
-                        HStack(spacing: 6) {
-                            if model.syncing { ProgressView().controlSize(.small) }
-                            Text(model.syncing ? "Syncing…" : "\(model.pendingChanges) changes waiting to sync")
-                                .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if model.pendingChanges > 0 || model.syncing {
+                            HStack(spacing: 6) {
+                                if model.syncing { ProgressView().controlSize(.small) }
+                                Text(model.syncing ? "Syncing…" : model.pendingChanges == 1 ? "1 change waiting to sync" : "\(model.pendingChanges) changes waiting to sync")
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        if !model.syncing, let message = model.syncError { Text(message).foregroundStyle(.orange) }
                     }
-                    if let message = model.syncError { Text(message).foregroundStyle(.orange) }
+                    if !model.syncing {
+                        Button("Sync now") { Task { await model.synchronize() } }
+                            .buttonStyle(.bordered).font(.subheadline.weight(.semibold))
+                            .fixedSize().frame(minHeight: 44)
+                            .accessibilityIdentifier("librarySyncNow")
+                    }
                 }
                 .font(.caption)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                .allowsHitTesting(false)
                 .padding(.horizontal, 16)
             }
             XteinkNotice(model: model)
@@ -427,7 +434,7 @@ struct LibraryView: View {
         if model.syncEnabled {
             Button { Task { await model.xteink.toggle(localID: article.id, model: model) } } label: {
                 Label(model.xteink.title(model.remoteID(article.id)), systemImage: "book.closed")
-            }.disabled(model.xteink.writing)
+            }.disabled(model.xteink.writing || model.xteink.syncingArticle)
         }
         Button { tagTarget = article } label: { Label("Edit tags", systemImage: "tag") }
         let archive = ArticleSwipeAction.archive(for: article)

@@ -316,11 +316,27 @@ private struct AccountReader: View {
         }
     }
 
-    func synchronize() async {
+    @ObservationIgnored private var syncWaiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var transientSyncFailure = false
+
+    func synchronize(waitForCompletion: Bool = false) async {
         guard syncEnabled, let library, available else { return }
-        if syncing { needsSync = true; return }
+        if syncing {
+            needsSync = true
+            if waitForCompletion {
+                await withCheckedContinuation { syncWaiters.append($0) }
+            }
+            return
+        }
         syncing = true
-        defer { syncing = false; refresh() }
+        transientSyncFailure = false
+        defer {
+            syncing = false
+            refresh()
+            let waiting = syncWaiters
+            syncWaiters.removeAll()
+            for waiter in waiting { waiter.resume() }
+        }
         do {
             repeat {
                 needsSync = false
@@ -335,6 +351,7 @@ private struct AccountReader: View {
         } catch is CancellationError { }
         catch {
             guard available else { return }
+            transientSyncFailure = (error as? NativeLibraryError) == .unavailable
             syncError = (error as? NativeLibraryError)?.errorDescription ?? "Could not sync. Changes remain on this iPhone."
             if let failure = error as? NativeLibraryError, failure == .unauthorized || failure == .invalidSession { await onUnauthorized?() }
         }
