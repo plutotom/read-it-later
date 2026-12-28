@@ -27,6 +27,7 @@ import {
   updateArticle,
 } from "~/server/services/articleService";
 
+import { readerList } from "~/server/services/opdsService";
 const articleId = z.string().uuid();
 const queueState = z.object({
   isArchived: z.boolean(),
@@ -34,6 +35,9 @@ const queueState = z.object({
 });
 
 export const articleRouter = createTRPCRouter({
+  xteink: protectedProcedure.query(({ ctx }) =>
+    readerList(ctx.session.user.id),
+  ),
   setXteink: protectedProcedure
     .input(z.object({ articleId, queued: z.boolean() }))
     .mutation(async ({ ctx, input }) => {

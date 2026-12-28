@@ -35,6 +35,7 @@ export function getReturnToLabel(returnTo: string): string {
   if (returnTo === "/archived") return "Back to Archive";
   if (returnTo.startsWith("/search")) return "Back to search";
   if (returnTo.startsWith("/folder/")) return "Back to folder";
+  if (returnTo === "/xteink") return "Back to Xteink";
   if (returnTo === "/para") return "Back to Para";
   return "Go back";
 }

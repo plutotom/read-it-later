@@ -10,6 +10,7 @@ import { type Article } from "~/types/article";
 import { ArticleCard } from "./article-card";
 import { ArticleActionsMenu } from "./article-actions-menu";
 import { ParaBadge } from "./para-badge";
+import { XteinkBadge } from "./xteink-badge";
 import { PdfBadge } from "./pdf-badge";
 import { SearchBar } from "./search-bar";
 import {
@@ -326,6 +327,9 @@ export function ArticleList({
                             <span>·</span>
                             <span>{heroArticle.readingTime} min</span>
                           </>
+                        )}
+                        {heroArticle.tags?.includes("xteink") && (
+                          <XteinkBadge />
                         )}
                         {isPdfArticle(heroArticle) && <PdfBadge size="md" />}
                         {paraEnabled && paraStatuses[heroArticle.id] && (

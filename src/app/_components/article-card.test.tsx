@@ -80,3 +80,17 @@ it("uses regular title styling for unread articles in Archive", async () => {
   });
   expect(container.querySelector("[data-unread]")).toBeNull();
 });
+
+it("marks Xteink membership even when PARA is disabled", async () => {
+  await act(async () =>
+    root.render(
+      <ArticleCard
+        article={{ ...base, tags: ["xteink"] }}
+        showActions={false}
+      />,
+    ),
+  );
+  expect(
+    container.querySelector('[title="In your Xteink list"]')?.textContent,
+  ).toBe("Xteink");
+});

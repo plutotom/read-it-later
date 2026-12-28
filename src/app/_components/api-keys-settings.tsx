@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "~/trpc/react";
+import { ConfirmDialog } from "~/components/ui/confirm-dialog";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
@@ -20,9 +21,12 @@ type AccessLevel = "read" | "readwrite" | "opds";
 
 export function ApiKeysSettings() {
   const { paraEnabled } = useParaEnabled();
+  const [revoke, setRevoke] = useState<{ id: string; label: string } | null>(
+    null,
+  );
   const [label, setLabel] = useState("");
   const [accessLevel, setAccessLevel] = useState<AccessLevel>("readwrite");
-  const [newKey, setNewKey] = useState<string | null>(null);
+
   const [manifestUrl, setManifestUrl] = useState("/api/para/manifest");
 
   const [copiedTarget, setCopiedTarget] = useState<"manifest" | "key" | null>(
@@ -30,23 +34,32 @@ export function ApiKeysSettings() {
   );
 
   const utils = api.useUtils();
-  const { data: keys = [], isLoading } = api.apiKey.list.useQuery();
+  const { data: keys = [], isLoading, isError } = api.apiKey.list.useQuery();
 
   useEffect(() => {
     setManifestUrl(`${window.location.origin}/api/para/manifest`);
   }, []);
 
   const createKey = api.apiKey.create.useMutation({
-    onSuccess: (data) => {
-      setNewKey(data.key);
+    gcTime: 0,
+    onError: () =>
+      toast({ title: "Couldn’t create API key", variant: "destructive" }),
+    onSuccess: () => {
       setLabel("");
-      void utils.apiKey.list.invalidate();
+      void utils.apiKey.invalidate();
     },
   });
 
+  const newKey = createKey.data?.key;
   const revokeKey = api.apiKey.revoke.useMutation({
-    onSuccess: () => {
-      void utils.apiKey.list.invalidate();
+    onError: () =>
+      toast({ title: "Couldn’t revoke API key", variant: "destructive" }),
+    onSuccess: (_, input) => {
+      if (createKey.data?.id === input.id) {
+        createKey.reset();
+      }
+      toast({ title: "API key revoked" });
+      void utils.apiKey.invalidate();
     },
   });
 
@@ -73,9 +86,9 @@ export function ApiKeysSettings() {
   };
 
   return (
-    <Card className="bg-card mt-6 border-gray-700">
+    <Card className="bg-card border-rule mt-6">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-white">
+        <CardTitle className="text-foreground flex items-center gap-2">
           <KeyRound className="h-5 w-5" />
           API Keys
         </CardTitle>
@@ -90,18 +103,19 @@ export function ApiKeysSettings() {
       <CardContent className="space-y-6">
         {paraEnabled && (
           <div className="space-y-2">
-            <Label className="text-white">Manifest URL</Label>
+            <Label className="text-foreground">Manifest URL</Label>
             <div className="flex gap-2">
               <Input
                 readOnly
+                aria-label="Manifest URL"
                 value={manifestUrl}
-                className="border-gray-600 bg-gray-900 font-mono text-xs text-gray-200"
+                className="border-rule bg-background text-foreground font-mono text-xs"
               />
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
-                className="shrink-0 border-gray-600"
+                className="border-rule shrink-0"
                 aria-label="Copy manifest URL"
                 onClick={() =>
                   void copyToClipboard(manifestUrl, "manifest", "Manifest URL")
@@ -114,22 +128,23 @@ export function ApiKeysSettings() {
                 )}
               </Button>
             </div>
-            <p className="text-xs text-gray-400">
+            <p className="text-muted-foreground text-xs">
               Set this URL on your device, plus an API key below.
             </p>
           </div>
         )}
 
         {newKey && (
-          <div className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-4">
-            <p className="text-sm font-medium text-amber-200">
+          <div className="border-rule bg-background-deep rounded-lg border p-4">
+            <p className="text-foreground text-sm font-medium">
               Copy your new API key now — it won&apos;t be shown again.
             </p>
             <div className="mt-2 flex gap-2">
               <Input
                 readOnly
+                aria-label="New API key"
                 value={newKey}
-                className="border-gray-600 bg-gray-900 font-mono text-xs"
+                className="border-rule bg-background font-mono text-xs"
               />
               <Button
                 type="button"
@@ -149,8 +164,10 @@ export function ApiKeysSettings() {
               type="button"
               variant="ghost"
               size="sm"
-              className="mt-2 text-gray-400"
-              onClick={() => setNewKey(null)}
+              className="text-muted-foreground mt-2"
+              onClick={() => {
+                createKey.reset();
+              }}
             >
               Dismiss
             </Button>
@@ -160,14 +177,16 @@ export function ApiKeysSettings() {
         <div className="space-y-2">
           <div className="flex gap-2">
             <Input
+              aria-label="Key label"
+              maxLength={100}
               placeholder="Key label (e.g. Heltec bedroom)"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              className="border-gray-600 bg-gray-900"
+              className="border-rule bg-background"
             />
             <Button
               type="button"
-              disabled={!label.trim() || createKey.isPending}
+              disabled={!label.trim() || createKey.isPending || !!newKey}
               onClick={() =>
                 createKey.mutate({ label: label.trim(), accessLevel })
               }
@@ -185,18 +204,20 @@ export function ApiKeysSettings() {
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
+              aria-pressed={accessLevel === "readwrite"}
               variant={accessLevel === "readwrite" ? "default" : "outline"}
               size="sm"
-              className="border-gray-600"
+              className="border-rule"
               onClick={() => setAccessLevel("readwrite")}
             >
               Read &amp; write
             </Button>
             <Button
               type="button"
+              aria-pressed={accessLevel === "read"}
               variant={accessLevel === "read" ? "default" : "outline"}
               size="sm"
-              className="border-gray-600"
+              className="border-rule"
               onClick={() => setAccessLevel("read")}
             >
               Read-only
@@ -204,13 +225,14 @@ export function ApiKeysSettings() {
             <Button
               type="button"
               size="sm"
+              aria-pressed={accessLevel === "opds"}
               variant={accessLevel === "opds" ? "default" : "outline"}
               onClick={() => setAccessLevel("opds")}
             >
               Xteink / OPDS
             </Button>
           </div>
-          <p className="text-xs text-gray-400">
+          <p className="text-muted-foreground text-xs">
             {accessLevel === "opds" ? (
               <span className="break-all">
                 Only articles tagged xteink. In CrossPoint use{" "}
@@ -228,22 +250,47 @@ export function ApiKeysSettings() {
           </p>
         </div>
 
-        {isLoading ? (
+        <ConfirmDialog
+          open={!!revoke}
+          onOpenChange={(next) => {
+            if (!next) setRevoke(null);
+          }}
+          title="Revoke API key?"
+          description={`Integrations using “${revoke?.label ?? ""}” will lose access immediately.`}
+          destructive
+          confirmLabel="Revoke"
+          onConfirm={() => {
+            if (revoke) revokeKey.mutate({ id: revoke.id });
+          }}
+        />
+        {isError ? (
+          <p role="alert">
+            Couldn’t load your keys.{" "}
+            <Button
+              variant="outline"
+              onClick={() => void utils.apiKey.list.invalidate()}
+            >
+              Try again
+            </Button>
+          </p>
+        ) : isLoading ? (
           <div className="flex justify-center py-4">
-            <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
+            <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
           </div>
         ) : keys.length === 0 ? (
-          <p className="text-sm text-gray-400">No API keys yet.</p>
+          <p className="text-muted-foreground text-sm">No API keys yet.</p>
         ) : (
           <ul className="space-y-2">
             {keys.map((key) => (
               <li
                 key={key.id}
-                className="flex items-center justify-between rounded-lg border border-gray-700 px-3 py-2"
+                className="border-rule flex items-center justify-between gap-2 rounded-lg border px-3 py-2 break-all"
               >
                 <div>
-                  <p className="text-sm font-medium text-white">{key.label}</p>
-                  <p className="font-mono text-xs text-gray-400">
+                  <p className="text-foreground text-sm font-medium">
+                    {key.label}
+                  </p>
+                  <p className="text-muted-foreground font-mono text-xs">
                     {!key.scopes.includes("opds:read") &&
                       `ril_${key.keyPrefix}… · `}
                     {key.scopes.includes("opds:read")
@@ -255,7 +302,7 @@ export function ApiKeysSettings() {
                   </p>
                   {key.lastUsedAt && (
                     <p
-                      className="text-xs text-gray-500"
+                      className="text-muted-foreground text-xs"
                       suppressHydrationWarning
                     >
                       Last used {new Date(key.lastUsedAt).toLocaleDateString()}
@@ -267,12 +314,9 @@ export function ApiKeysSettings() {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="text-red-400 hover:text-red-300"
-                    onClick={() => {
-                      if (confirm(`Revoke API key "${key.label}"?`)) {
-                        revokeKey.mutate({ id: key.id });
-                      }
-                    }}
+                    className="text-destructive hover:text-destructive"
+                    aria-label={`Revoke ${key.label}`}
+                    onClick={() => setRevoke(key)}
                     disabled={revokeKey.isPending}
                   >
                     <Trash2 className="h-4 w-4" />

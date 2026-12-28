@@ -1,5 +1,6 @@
 import {
   ListOrdered,
+  BookOpen,
   Star,
   Search,
   FolderArchive,
@@ -42,6 +43,11 @@ export const mainNavItems: NavItem[] = [
     description: "Out of the pile, still in your library",
   },
   { title: "Search", url: "/search", icon: Search },
+  {
+    title: "Xteink",
+    url: "/xteink",
+    icon: BookOpen,
+  },
   {
     title: "Para",
     url: "/para",

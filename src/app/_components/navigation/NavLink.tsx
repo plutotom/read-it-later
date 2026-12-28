@@ -69,7 +69,7 @@ export function NavLink({ item, variant = "desktop", onClick }: NavLinkProps) {
       {Icon && (
         <Icon
           className={cn(
-            "mr-1.5 h-4 w-4",
+            "size-4 md:max-lg:hidden",
             isActive ? "text-accent" : "text-muted-foreground",
           )}
         />

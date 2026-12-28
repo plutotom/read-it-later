@@ -9,6 +9,7 @@ import { type Article } from "~/types/article";
 import { ListenProgress } from "./listen-progress";
 import { ArticleActionsMenu } from "./article-actions-menu";
 import { ParaBadge } from "./para-badge";
+import { XteinkBadge } from "./xteink-badge";
 import { PdfBadge } from "./pdf-badge";
 import { isPdfArticle } from "~/lib/article-content-kind";
 import { useParaEnabled } from "~/hooks/use-para-enabled";
@@ -75,7 +76,8 @@ export function ArticleCard({
       <div
         className={cn(
           "hover:bg-foreground/10 flex cursor-pointer items-start gap-4 px-4 py-4 transition-colors duration-200 sm:px-6 sm:py-5",
-          libraryActions && "items-center gap-3 py-2 sm:py-3",
+          libraryActions &&
+            "items-center gap-2 px-2 py-3 sm:gap-3 sm:px-4 sm:py-4",
         )}
         onClick={onClick}
         onPointerEnter={onPrefetch}
@@ -104,7 +106,7 @@ export function ArticleCard({
               <Link
                 href={href}
                 onClick={(event) => event.stopPropagation()}
-                className="hover:underline"
+                className="break-words hover:underline focus-visible:underline"
               >
                 {article.title}
               </Link>
@@ -119,23 +121,26 @@ export function ArticleCard({
             </p>
           )}
 
-          <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-            <span>{domain}</span>
+          <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <span className="max-w-full truncate">{domain}</span>
             {libraryActions &&
-              Array.from(new Set(article.tags)).map((tag) => (
-                <span
-                  key={tag}
-                  className="bg-background-deep max-w-full rounded-full px-2 py-1 break-all"
-                >
-                  {tag}
-                </span>
-              ))}
+              Array.from(new Set(article.tags))
+                .filter((tag) => tag !== "xteink")
+                .map((tag) => (
+                  <span
+                    key={tag}
+                    className="bg-background-deep max-w-full rounded-full px-2 py-1 break-all"
+                  >
+                    {tag}
+                  </span>
+                ))}
             {article.readingTime && (
               <>
                 <span>·</span>
                 <span>{formatReadingTime(article.readingTime)}</span>
               </>
             )}
+            {article.tags?.includes("xteink") && <XteinkBadge />}
             {isPdf && <PdfBadge />}
             {paraEnabled && isOnPara && <ParaBadge />}
             {listenProgress !== undefined && (

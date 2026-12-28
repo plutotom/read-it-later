@@ -43,14 +43,14 @@ export function DesktopNav({ pageTitle }: DesktopNavProps) {
                   letterSpacing: "-0.03em",
                 }}
               >
-                M
+                P
               </span>
             </Link>
             <h1
               className="text-foreground truncate text-lg font-medium tracking-tight"
               style={{ fontFamily: "var(--font-app-display)" }}
             >
-              <span className="hidden lg:inline">Read It Later</span>
+              <span className="hidden lg:inline">Paper Drive</span>
               <span className="text-foreground-soft hidden lg:inline"> / </span>
               {pageTitle}
             </h1>

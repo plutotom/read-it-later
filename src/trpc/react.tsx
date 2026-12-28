@@ -93,9 +93,11 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
     api.createClient({
       links: [
         loggerLink({
+          // Successful responses can contain one-time credentials.
           enabled: (op) =>
-            process.env.NODE_ENV === "development" ||
-            (op.direction === "down" && op.result instanceof Error),
+            op.direction === "up"
+              ? process.env.NODE_ENV === "development"
+              : op.result instanceof Error,
         }),
         errorHandlingLink,
         httpBatchStreamLink({

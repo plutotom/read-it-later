@@ -163,7 +163,7 @@ it("queues and removes articles without replacing tags", async () => {
   for (const queued of [false, true]) {
     await mount({ tags: queued ? ["other", "xteink"] : ["other"] });
     await act(async () => {
-      actionLabel(queued ? "Remove from Xteink" : "Send to Xteink")?.click();
+      actionLabel(queued ? "Remove from Xteink" : "Add to Xteink")?.click();
     });
     expect(state.device).toHaveBeenLastCalledWith({
       articleId: article.id,

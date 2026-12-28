@@ -46,14 +46,14 @@ export function AppSidebar() {
                   letterSpacing: "-0.03em",
                 }}
               >
-                M
+                P
               </span>
             </div>
             <h2
               className="text-foreground truncate text-base font-medium tracking-tight"
               style={{ fontFamily: "var(--font-app-display)" }}
             >
-              Read It Later
+              Paper Drive
             </h2>
           </div>
           {isMobile && (

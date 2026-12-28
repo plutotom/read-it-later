@@ -3,7 +3,6 @@
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { getMainNavItems } from "~/config/nav-config";
 import { buildArticlePath } from "~/lib/article-navigation";
 import { withViewTransition } from "~/lib/with-view-transition";
 import type { Article } from "~/types/article";
@@ -11,7 +10,7 @@ import { useDeleteArticle } from "../_hooks/use-delete-article";
 import { useLibraryActions } from "../_hooks/use-library-actions";
 import { ArticleList } from "./article-list";
 import { Layout } from "./layout";
-import { NavLink } from "./navigation/NavLink";
+import { LibraryNav } from "./navigation/LibraryNav";
 
 const emptyMessages = {
   Queue: ["Queue is empty", "Save an article to start your queue."],
@@ -46,12 +45,8 @@ export function LibraryView({
 
   return (
     <Layout pageTitle={title}>
-      <div className="mx-auto w-full max-w-5xl space-y-4 p-4 pb-24 sm:p-6">
-        <nav className="flex flex-wrap gap-1 md:hidden" aria-label="Library">
-          {getMainNavItems({ paraEnabled: false }).map((item) => (
-            <NavLink key={item.url} item={item} variant="desktop" />
-          ))}
-        </nav>
+      <div className="mx-auto w-full max-w-5xl space-y-4 p-4 pb-24 sm:px-6 sm:pt-6">
+        <LibraryNav />
         {children}
         {error ? (
           <p className="text-destructive p-4 text-center" role="alert">

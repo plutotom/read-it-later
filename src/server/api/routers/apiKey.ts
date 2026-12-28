@@ -11,7 +11,28 @@ import {
 } from "~/server/lib/apiKey";
 import { READ_ONLY_SCOPES, READ_WRITE_SCOPES } from "~/lib/paraConstants";
 
+import { changeDevice, listDevices } from "~/server/services/xteinkDevices";
 export const apiKeyRouter = createTRPCRouter({
+  devices: protectedProcedure.query(({ ctx }) =>
+    listDevices(ctx.session.user.id),
+  ),
+  changeDevice: protectedProcedure
+    .input(
+      z.discriminatedUnion("action", [
+        z.object({ action: z.literal("create") }),
+        z.object({ action: z.literal("replace"), id: z.string().uuid() }),
+        z.object({ action: z.literal("disconnect"), id: z.string().uuid() }),
+      ]),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const result = await changeDevice(ctx.session.user.id, input);
+      if (!result)
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "This device is no longer available.",
+        });
+      return result;
+    }),
   list: protectedProcedure.query(async ({ ctx }) => {
     return ctx.db.query.apiKeys.findMany({
       where: eq(apiKeys.userId, ctx.session.user.id),

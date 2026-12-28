@@ -1,7 +1,6 @@
 "use client";
 
-import { api } from "~/trpc/react";
-import { toast } from "~/hooks/use-toast";
+import { useXteink } from "../_hooks/use-xteink";
 import { type Article } from "~/types/article";
 import { useContext, useState, type FormEvent, type PointerEvent } from "react";
 import { GeneralContext } from "../(protected)/contexts/general-context";
@@ -88,17 +87,9 @@ export function ArticleActionsMenu({
   const { setMetadataEditArticle } = useContext(GeneralContext);
   const { paraEnabled } = useParaEnabled();
   const { setRead, isPending: isReadPending } = useSetArticleRead();
-  const utils = api.useUtils();
+
   const queued = article.tags?.includes("xteink") ?? false;
-  const device = api.article.setXteink.useMutation({
-    onSuccess: async (_, input) => {
-      toast({
-        title: input.queued ? "Queued for Xteink" : "Removed from Xteink queue",
-      });
-      await utils.article.invalidate();
-    },
-    onError: (e) => toast({ title: e.message, variant: "destructive" }),
-  });
+  const device = useXteink();
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
@@ -303,7 +294,7 @@ export function ArticleActionsMenu({
             }}
           >
             <BookOpen className="mr-2 h-4 w-4" />
-            {queued ? "Remove from Xteink" : "Send to Xteink"}
+            {queued ? "Remove from Xteink" : "Add to Xteink"}
           </DropdownMenuItem>
           <DropdownMenuItem
             onPointerDown={preventMenuClickThrough}

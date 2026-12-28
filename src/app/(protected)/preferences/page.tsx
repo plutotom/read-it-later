@@ -154,7 +154,7 @@ export default function PreferencesPage() {
     return (
       <Layout pageTitle="Preferences">
         <div className="flex h-full items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+          <Loader2 className="text-muted-foreground h-8 w-8 animate-spin" />
         </div>
       </Layout>
     );
@@ -162,11 +162,13 @@ export default function PreferencesPage() {
 
   return (
     <Layout pageTitle="Preferences">
-      <div className="container mx-auto max-w-2xl p-6">
+      <div className="mx-auto max-w-2xl px-4 pt-6 pb-28 sm:px-6">
         <div className="mb-8">
-          <h1 className="text-2xl font-bold text-white">Preferences</h1>
-          <p className="text-gray-400">
-            Manage your account settings and preferences.
+          <h1 className="font-[family-name:var(--font-app-display)] text-3xl font-semibold tracking-tight">
+            Preferences
+          </h1>
+          <p className="text-muted-foreground">
+            Reading, devices and account settings.
           </p>
         </div>
 
@@ -188,9 +190,9 @@ export default function PreferencesPage() {
             />
           </CardContent>
         </Card>
-        <Card className="bg-card border-gray-700">
+        <Card className="bg-card border-rule">
           <CardHeader>
-            <CardTitle className="text-white">Appearance</CardTitle>
+            <CardTitle className="text-foreground">Appearance</CardTitle>
             <CardDescription>
               Customize how the app looks and feels.
             </CardDescription>
@@ -199,22 +201,22 @@ export default function PreferencesPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 {theme === "dark" ? (
-                  <Moon className="h-5 w-5 text-gray-400" />
+                  <Moon className="text-muted-foreground h-5 w-5" />
                 ) : (
                   <Sun className="h-5 w-5 text-yellow-400" />
                 )}
                 <div>
-                  <Label htmlFor="theme-toggle" className="text-white">
+                  <Label htmlFor="theme-toggle" className="text-foreground">
                     Dark Mode
                   </Label>
-                  <p className="text-sm text-gray-400">
+                  <p className="text-muted-foreground text-sm">
                     Use dark theme for the interface
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 {isSaving && (
-                  <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                  <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
                 )}
                 <Switch
                   id="theme-toggle"
@@ -227,9 +229,23 @@ export default function PreferencesPage() {
           </CardContent>
         </Card>
 
-        <Card className="bg-card mt-6 border-gray-700">
+        <Link
+          href="/xteink"
+          className="border-rule bg-surface hover:bg-background-deep text-foreground mt-6 flex items-center gap-4 rounded-xl border px-6 py-5 transition-colors"
+        >
+          <Tablet className="text-accent size-5 shrink-0" />
+          <div className="flex-1">
+            <h2 className="font-medium">Xteink</h2>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Open your reading list, connect a reader or replace a device
+              password.
+            </p>
+          </div>
+          <ChevronRight className="text-muted-foreground size-4" />
+        </Link>
+        <Card className="bg-card border-rule mt-6">
           <CardHeader>
-            <CardTitle className="text-white">PARA</CardTitle>
+            <CardTitle className="text-foreground">PARA</CardTitle>
             <CardDescription>
               E-reader sync. Turning this off hides PARA buttons and the nav
               link. The /para page still works if you visit it.
@@ -238,16 +254,19 @@ export default function PreferencesPage() {
           <CardContent>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <Tablet className="h-5 w-5 text-gray-400" />
+                <Tablet className="text-muted-foreground h-5 w-5" />
                 <div>
-                  <Label htmlFor="para-enabled-toggle" className="text-white">
+                  <Label
+                    htmlFor="para-enabled-toggle"
+                    className="text-foreground"
+                  >
                     E-reader sync
                   </Label>
-                  <p className="text-sm text-gray-400">
+                  <p className="text-muted-foreground text-sm">
                     Show PARA buttons, badges, and the nav link
                   </p>
                   {paraError && (
-                    <p role="alert" className="text-sm text-red-400">
+                    <p role="alert" className="text-destructive text-sm">
                       Could not save the PARA preference. Try again.
                     </p>
                   )}
@@ -255,7 +274,7 @@ export default function PreferencesPage() {
               </div>
               <div className="flex items-center gap-2">
                 {isSavingPara && (
-                  <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                  <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
                 )}
                 <Switch
                   id="para-enabled-toggle"
@@ -269,9 +288,9 @@ export default function PreferencesPage() {
         </Card>
 
         {/* Text-to-Speech Settings */}
-        <Card className="bg-card mt-6 border-gray-700">
+        <Card className="bg-card border-rule mt-6">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-white">
+            <CardTitle className="text-foreground flex items-center gap-2">
               <Volume2 className="h-5 w-5" />
               Text-to-Speech
             </CardTitle>
@@ -281,18 +300,18 @@ export default function PreferencesPage() {
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Voice Selection */}
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex-1">
-                <Label htmlFor="voice-select" className="text-white">
+                <Label htmlFor="voice-select" className="text-foreground">
                   Voice
                 </Label>
-                <p className="text-sm text-gray-400">
+                <p className="text-muted-foreground text-sm">
                   Choose the voice for reading articles aloud
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 {isSavingVoice && (
-                  <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                  <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
                 )}
                 <VoiceSelector
                   value={ttsVoiceName}
@@ -303,7 +322,7 @@ export default function PreferencesPage() {
             </div>
 
             {/* TTS Usage Display */}
-            <div className="border-t border-gray-700 pt-4">
+            <div className="border-rule border-t pt-4">
               <TTSUsageDisplay />
             </div>
           </CardContent>
@@ -339,15 +358,15 @@ export default function PreferencesPage() {
 
         <ApiKeysSettings />
 
-        <Card className="bg-card mt-6 border-gray-700">
+        <Card className="bg-card border-rule mt-6">
           <CardHeader>
-            <CardTitle className="text-white">Account</CardTitle>
+            <CardTitle className="text-foreground">Account</CardTitle>
             <CardDescription>Your account information.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <Label className="text-white">Sign-in password</Label>
-              <p className="text-sm text-gray-400">
+              <Label className="text-foreground">Sign-in password</Label>
+              <p className="text-muted-foreground text-sm">
                 {hasPassword === true
                   ? "Password is set. You can sign in to Paper Drive."
                   : hasPassword === false
@@ -367,14 +386,16 @@ export default function PreferencesPage() {
             </div>
             <div className="flex items-center justify-between">
               <div>
-                <Label className="text-white">Email</Label>
-                <p className="text-sm text-gray-400">{session?.user?.email}</p>
+                <Label className="text-foreground">Email</Label>
+                <p className="text-muted-foreground text-sm break-all">
+                  {session?.user?.email}
+                </p>
               </div>
             </div>
             <div className="flex items-center justify-between">
               <div>
-                <Label className="text-white">Name</Label>
-                <p className="text-sm text-gray-400">
+                <Label className="text-foreground">Name</Label>
+                <p className="text-muted-foreground text-sm">
                   {session?.user?.name ?? "Not set"}
                 </p>
               </div>

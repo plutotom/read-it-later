@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { getMainNavItems, getNavGroups, mainNavItems } from "./nav-config";
 
-const libraryPaths = ["/", "/favorites", "/archived", "/search"];
+const libraryPaths = ["/", "/favorites", "/archived", "/search", "/xteink"];
 
 it("lists Queue, Favorites, Archive, and Search in reading workflow order", () => {
   expect(mainNavItems.slice(0, 4).map((item) => item.title)).toEqual([
