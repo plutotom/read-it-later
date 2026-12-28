@@ -62,7 +62,7 @@ struct ManageStorageView: View {
             }
 
             Section {
-                LabeledContent("Downloaded text", value: size(downloadBytes))
+                LabeledContent("Offline article text", value: size(downloadBytes))
                 LabeledContent("Articles available offline", value: "\(downloadCount)")
                 Button("Remove all cached files & downloads", role: .destructive) {
                     confirmingRemoval = true
@@ -98,7 +98,7 @@ struct ManageStorageView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Offline reading and listening will need new downloads. Saved links, notes, highlights, pending sync payloads and saved text versions stay for recovery. Playback will stop.")
+            Text("Pasted articles stay available offline. Saved links, notes, highlights, pending sync payloads and saved text versions stay for recovery. Playback will stop.")
         }
         .task {
             // Refresh while visible, including when a speech download finishes in the background.

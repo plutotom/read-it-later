@@ -207,7 +207,7 @@ public enum ArticleURL {
 
     @discardableResult public func saveText(title: String, text: String, destination: ArticleSaveDestination = .queueBottom) throws -> Article {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = text.trimmingCharacters(in: NativeLibraryWire.pastedTextWhitespace)
         guard !text.isEmpty, !text.contains("\0"), !title.contains("\0") else {
             throw LibraryError.invalidPastedText
         }

@@ -213,7 +213,7 @@ extension Library {
         }
         if mutation.kind == "create", !NativeLibraryWire.isPublicURL(mutation.url ?? "") {
             guard mutation.url == NativeLibraryWire.pastedTextURL(mutation.articleId),
-                  let text = mutation.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .invalidURL }
+                  let text = mutation.text, !text.trimmingCharacters(in: NativeLibraryWire.pastedTextWhitespace).isEmpty else { return .invalidURL }
         }
         return try exceedsSyncLimit(mutation) ? .tooLarge : nil
     }

@@ -68,6 +68,7 @@ describe.skipIf(!url)("native library isolated local Postgres", () => {
       CREATE TABLE "read-it-later_article" (
         id uuid PRIMARY KEY, "userId" text NOT NULL REFERENCES "read-it-later_user"(id),
         url text NOT NULL, title text NOT NULL, content text NOT NULL,
+        "wordCount" integer, "readingTime" integer,
         "isRead" boolean NOT NULL DEFAULT false, "isFavorite" boolean NOT NULL DEFAULT false,
         "isArchived" boolean NOT NULL DEFAULT false, "shareToken" text, metadata jsonb,
         "createdAt" timestamptz NOT NULL DEFAULT now(), "updatedAt" timestamptz NOT NULL DEFAULT now()
@@ -128,6 +129,9 @@ describe.skipIf(!url)("native library isolated local Postgres", () => {
       url,
       text,
     });
+    const [metadata] =
+      await connection`SELECT "wordCount", "readingTime" FROM "read-it-later_article" WHERE id = ${articleId}`;
+    expect(metadata).toMatchObject({ wordCount: 5, readingTime: 1 });
     expect((await pull(await seedOwner())).changes).toEqual([]);
   });
 

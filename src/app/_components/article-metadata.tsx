@@ -5,6 +5,7 @@
 
 "use client";
 
+import { getDomainFromUrl } from "~/lib/article-url";
 import { type Article } from "~/types/article";
 
 interface ArticleMetadataProps {
@@ -22,14 +23,6 @@ function formatDate(date: Date) {
 function formatReadingTime(minutes: number) {
   if (minutes < 1) return "< 1 min";
   return `${minutes} min`;
-}
-
-function getDomainFromUrl(url: string) {
-  try {
-    return new URL(url).hostname.replace("www.", "");
-  } catch {
-    return url;
-  }
 }
 
 export function ArticleMetadata({ article }: ArticleMetadataProps) {

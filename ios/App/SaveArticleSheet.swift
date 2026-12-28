@@ -64,7 +64,7 @@ struct SaveArticleSheet: View {
                 }
             }
         }
-        .alert("Could not save article", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert(source == .link ? "Could not save link" : "Could not save article", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
         .presentationDetents([.medium, .large], selection: $detent)

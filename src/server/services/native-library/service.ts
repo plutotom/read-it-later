@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "~/server/db";
 import {
+  countArticleWords,
+  readingTimeFromWordCount,
+} from "~/server/lib/articleWordCount";
+import {
   NATIVE_LIBRARY_ARTICLE_BYTES,
   NATIVE_LIBRARY_HTML_BYTES,
   NATIVE_LIBRARY_PAGE_BYTES,
@@ -305,12 +309,17 @@ async function applyMutation(
       await fillPendingText(articleId);
       return result("applied");
     }
+    const wordCount = mutation.url.startsWith("text://native/")
+      ? countArticleWords(mutation.text)
+      : null;
+    const readingTime =
+      wordCount === null ? null : readingTimeFromWordCount(wordCount);
     const inserted = await tx.execute<{ id: string }>(sql`
       INSERT INTO "read-it-later_article"
-        (id, "userId", url, title, content, "isRead", "isFavorite", metadata)
+        (id, "userId", url, title, content, "isRead", "isFavorite", metadata, "wordCount", "readingTime")
       VALUES (${articleId}::uuid, ${owner}, ${mutation.url}, ${mutation.title},
         ${nativeLibraryTextToHtml(mutation.text)}, ${mutation.isRead}, ${mutation.isFavorite},
-        ${JSON.stringify(mutation.text ? {} : { nativePendingText: true })}::jsonb)
+        ${JSON.stringify(mutation.text ? {} : { nativePendingText: true })}::jsonb, ${wordCount}, ${readingTime})
       ON CONFLICT (id) DO NOTHING RETURNING id
     `);
     if (!inserted.length) throw new NativeLibraryError("article_conflict", 409);

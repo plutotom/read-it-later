@@ -143,6 +143,7 @@ describe.skipIf(!url)(
       CREATE TABLE "read-it-later_article" (
         id uuid PRIMARY KEY, "userId" text NOT NULL REFERENCES "read-it-later_user"(id),
         url text NOT NULL, title text NOT NULL, content text NOT NULL,
+        "wordCount" integer, "readingTime" integer,
         "isRead" boolean NOT NULL DEFAULT false, "isFavorite" boolean NOT NULL DEFAULT false,
         "isArchived" boolean NOT NULL DEFAULT false, metadata jsonb,
         "createdAt" timestamptz NOT NULL DEFAULT now(), "updatedAt" timestamptz NOT NULL DEFAULT now()

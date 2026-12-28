@@ -20,6 +20,7 @@ final class ReadingCoreTests: XCTestCase {
         XCTAssertEqual(saved.text, article.text)
         XCTAssertEqual(saved.estimatedReadingMinutes, 1)
         XCTAssertThrowsError(try library.saveText(title: "Blank", text: " \n"))
+        XCTAssertThrowsError(try library.saveText(title: "BOM only", text: " \u{FEFF}\n"))
         XCTAssertThrowsError(try library.saveText(title: "Too long", text: String(repeating: "a", count: 200_001)))
         XCTAssertEqual(try library.articles().count, 1)
     }

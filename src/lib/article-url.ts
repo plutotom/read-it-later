@@ -1,6 +1,7 @@
 const ABSOLUTE_URL_PATTERN = /https?:\/\//gi;
 
 export function getDomainFromUrl(url: string): string {
+  if (url.startsWith("text://native/")) return "Pasted text";
   try {
     return new URL(url).hostname.replace(/^www\./, "");
   } catch {
