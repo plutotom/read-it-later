@@ -17,6 +17,17 @@ public struct Article: Codable, FetchableRecord, PersistableRecord, Identifiable
     public var queuePosition: Int64?
     public var tags: [String]?
     public var isDownloaded: Bool { !text.isEmpty }
+
+    public var estimatedReadingMinutes: Int? {
+        // Match the web app's reading pace.
+        let wordsPerMinute = 200
+        var wordCount = 0
+        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: [.byWords, .substringNotRequired]) { _, _, _, _ in
+            wordCount += 1
+        }
+        guard wordCount > 0 else { return nil }
+        return (wordCount + wordsPerMinute - 1) / wordsPerMinute
+    }
 }
 
 public struct PendingArticleDeletion: Equatable, FetchableRecord, Decodable, Sendable {

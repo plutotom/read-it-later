@@ -3,6 +3,24 @@ import GRDB
 @testable import ReadingCore
 
 final class ReadingCoreTests: XCTestCase {
+    @MainActor func testReadingTimeUsesSavedArticleText() throws {
+        let library = try Library()
+        let article = try library.saveURL("https://example.com/story")
+        XCTAssertNil(article.estimatedReadingMinutes)
+
+        for (text, expectedMinutes) in [
+            (" \n… 😀", nil),
+            ("One short paragraph.", 1),
+            (String(repeating: "word ", count: 200), 1),
+            (String(repeating: "word ", count: 201), 2),
+            (String(repeating: "word\n", count: 1_000), 5),
+            (String(repeating: "word ", count: 8_000), 40),
+        ] {
+            try library.saveContent(id: article.id, title: "Saved title", text: text)
+            XCTAssertEqual(try XCTUnwrap(library.articles().first).estimatedReadingMinutes, expectedMinutes)
+        }
+    }
+
     @MainActor func testInboxImportsOtherLinksAfterBadFileAndPreservesDuplicate() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

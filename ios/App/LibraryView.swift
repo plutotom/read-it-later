@@ -390,6 +390,15 @@ struct LibraryView: View {
                     Text("·").accessibilityHidden(true)
                     Text(article.createdAt, style: .date).lineLimit(1).layoutPriority(1)
                 }
+                if let minutes = article.estimatedReadingMinutes {
+                    let duration = Duration.seconds(minutes * 60)
+                        .formatted(.units(allowed: [.minutes], width: .wide))
+                    Text("·").accessibilityHidden(true)
+                    Text("\(minutes) min read")
+                        .accessibilityLabel("Estimated reading time: \(duration)")
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .layoutPriority(2)
+                }
                 if model.downloading.contains(article.id) {
                     ProgressView().controlSize(.small).accessibilityLabel("Downloading")
                 } else if article.error != nil {
