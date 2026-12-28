@@ -49,9 +49,8 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     env:
-      # Local TestFlight build 26 is reserved for the time-domain audio release.
-      # The next manual dispatch is run 13, which must use build 27 or higher.
-      TESTFLIGHT_BUILD_OFFSET: "15"
+      # Local Xteink release uses build 30. Manual run 13 must start at 31.
+      TESTFLIGHT_BUILD_OFFSET: "18"
       APP_GROUP: group.com.isaiahproctor.readitlater
       APPLE_TEAM_ID: 3CVY7K9AJ6
 
