@@ -66,7 +66,7 @@ struct LibraryView: View {
                     switch filter {
                     case .queue:
                         ContentUnavailableView("Queue is empty", systemImage: "text.line.first.and.arrowtriangle.forward",
-                                               description: Text("Save a link with + or share one from Safari."))
+                                               description: Text("Add a link or paste article text with +."))
                     case .favorites:
                         ContentUnavailableView("No favorites yet", systemImage: "star",
                                                description: Text("Star an article to find it here."))
@@ -176,7 +176,9 @@ struct LibraryView: View {
         .sheet(isPresented: $adding, onDismiss: showSavedFeedback) {
             SaveArticleSheet(model: model, destination: LibraryPreferences.saveDestination) { article, wasAlreadySaved in
                 pendingSavedFeedback = SavedArticleFeedback(articleID: article.id, wasAlreadySaved: wasAlreadySaved)
-                Task { await model.download(article, refreshContent: wasAlreadySaved) }
+                if !article.isTextArticle {
+                    Task { await model.download(article, refreshContent: wasAlreadySaved) }
+                }
             }
         }
         .onChange(of: settings) { _, presented in
@@ -204,7 +206,7 @@ struct LibraryView: View {
     }
 
     private var saveLinkButton: some View {
-        Button("Save a link", systemImage: "plus") { adding = true }
+        Button("Add article", systemImage: "plus") { adding = true }
             .labelStyle(.iconOnly)
             .disabled(!model.available)
     }
@@ -368,7 +370,7 @@ struct LibraryView: View {
     }
 
     private func articleSummary(_ article: Article) -> some View {
-        let host = URL(string: article.url)?.host ?? article.url
+        let host = article.isTextArticle ? "Pasted text" : URL(string: article.url)?.host ?? article.url
         let progress = model.readingProgress[article.id]
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {

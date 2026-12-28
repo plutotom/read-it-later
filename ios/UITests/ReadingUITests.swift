@@ -72,7 +72,7 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove from Favorites"].waitForExistence(timeout: 10))
         app.buttons["dismissReadingOptions"].tap()
         app.buttons["Paper Drive"].tap()
-        app.buttons["Save a link"].tap()
+        app.buttons["Add article"].tap()
         let input = app.textFields["articleURLInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap()
         input.typeText("https://example.com/?from=paper-drive-sync-ui")
@@ -788,7 +788,7 @@ final class ReadingUITests: XCTestCase {
 
     @MainActor func testDefaultSaveDestinationStartsAtTopAndPersistsYourChoice() {
         let app = launchFreshApp()
-        let save = app.buttons["Save a link"]
+        let save = app.buttons["Add article"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         save.tap()
         let destination = app.buttons["articleSaveDestination"]
@@ -817,7 +817,7 @@ final class ReadingUITests: XCTestCase {
 
     @MainActor func testInvalidLinkKeepsDraftAndDuplicateKeepsOfflineText() throws {
         let app = launchFreshApp()
-        app.buttons["Save a link"].tap()
+        app.buttons["Add article"].tap()
         let input = app.textFields["articleURLInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
@@ -844,7 +844,7 @@ final class ReadingUITests: XCTestCase {
 
     @MainActor func testDownloadAndReopenArticle() throws {
         let app = launchFreshApp()
-        app.buttons["Save a link"].tap()
+        app.buttons["Add article"].tap()
         let input = app.textFields["articleURLInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()

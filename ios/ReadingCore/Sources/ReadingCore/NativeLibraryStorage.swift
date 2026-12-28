@@ -211,7 +211,10 @@ extension Library {
             if (mutation.content ?? mutation.patch?.content ?? "").contains("\0") { return .invalidAnnotation }
             if mutation.kind == "highlight.create", mutation.sourceAnchor?.isValid != true { return .invalidAnnotation }
         }
-        if mutation.kind == "create", !NativeLibraryWire.isPublicURL(mutation.url ?? "") { return .invalidURL }
+        if mutation.kind == "create", !NativeLibraryWire.isPublicURL(mutation.url ?? "") {
+            guard mutation.url == NativeLibraryWire.pastedTextURL(mutation.articleId),
+                  let text = mutation.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .invalidURL }
+        }
         return try exceedsSyncLimit(mutation) ? .tooLarge : nil
     }
 

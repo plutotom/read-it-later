@@ -3,6 +3,27 @@ import GRDB
 @testable import ReadingCore
 
 final class ReadingCoreTests: XCTestCase {
+    @MainActor func testPastedArticleIsReadableOfflineAndEnqueuedWithItsText() throws {
+        let library = try Library(syncEnabled: true)
+        let article = try library.saveText(title: "", text: "First paragraph.\n\nSecond paragraph.", destination: .archive)
+        XCTAssertEqual(article.title, "First paragraph.")
+        XCTAssertTrue(article.isArchived)
+        XCTAssertTrue(article.isTextArticle)
+        XCTAssertNil(article.error)
+        let mutations = try library.database.read { try library.pending(in: $0, id: article.id).map(\.mutation) }
+        XCTAssertEqual(mutations.map(\.kind), ["create", "update"])
+        XCTAssertEqual(mutations.first?.url, "text://native/\(article.id)")
+        XCTAssertEqual(mutations.first?.text, article.text)
+
+        try library.removeDownloads()
+        let saved = try XCTUnwrap(library.articles().first)
+        XCTAssertEqual(saved.text, article.text)
+        XCTAssertEqual(saved.estimatedReadingMinutes, 1)
+        XCTAssertThrowsError(try library.saveText(title: "Blank", text: " \n"))
+        XCTAssertThrowsError(try library.saveText(title: "Too long", text: String(repeating: "a", count: 200_001)))
+        XCTAssertEqual(try library.articles().count, 1)
+    }
+
     @MainActor func testReadingTimeUsesSavedArticleText() throws {
         let library = try Library()
         let article = try library.saveURL("https://example.com/story")

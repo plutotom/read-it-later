@@ -69,7 +69,8 @@ struct ReaderView: View {
                 ZStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
-                        Text(URL(string: article.url)?.host ?? "Article").font(.subheadline).foregroundStyle(.secondary)
+                        Text(article.isTextArticle ? "Pasted text" : URL(string: article.url)?.host ?? "Article")
+                            .font(.subheadline).foregroundStyle(.secondary)
                         Text(article.title).font(.largeTitle.bold())
                         if article.isDownloaded || !highlights.isEmpty {
                             Button { showingHighlights = true; showingMenu = false } label: {

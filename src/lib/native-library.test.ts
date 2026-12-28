@@ -66,3 +66,28 @@ it("requires changed-field patches, protocol version and bounded well-formed tex
     }).success,
   ).toBe(false);
 });
+
+it("accepts pasted text only at the native article's own synthetic URL", () => {
+  const articleId = randomUUID();
+  const mutation = {
+    mutationId: randomUUID(),
+    kind: "create",
+    articleId,
+    url: `text://native/${articleId}`,
+    title: "Pasted article",
+    text: "First paragraph.\n\nSecond paragraph.",
+    isRead: false,
+    isFavorite: false,
+  };
+  const accepts = (item: typeof mutation) =>
+    nativeLibraryMutationsSchema.safeParse({
+      protocolVersion: 2,
+      mutations: [item],
+    }).success;
+  expect(accepts(mutation)).toBe(true);
+  expect(accepts({ ...mutation, articleId: randomUUID() })).toBe(false);
+  expect(accepts({ ...mutation, text: " \n" })).toBe(false);
+  expect(accepts({ ...mutation, url: `${mutation.url}?other=true` })).toBe(
+    false,
+  );
+});

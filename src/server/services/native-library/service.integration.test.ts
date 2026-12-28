@@ -113,6 +113,24 @@ describe.skipIf(!url)("native library isolated local Postgres", () => {
     );
   });
 
+  it("round-trips a native pasted article through the owner library", async () => {
+    const user = await seedOwner();
+    const articleId = randomUUID();
+    const url = `text://native/${articleId}`;
+    const text = "Quoted <sample> & notes.\n\nSecond paragraph.";
+    const mutation = create(articleId, { url, text });
+    await mutate(user, mutation);
+    await mutate(user, mutation);
+    const page = await pull(user);
+    expect(page.changes).toHaveLength(1);
+    expect(page.changes[0]?.article).toMatchObject({
+      id: articleId,
+      url,
+      text,
+    });
+    expect((await pull(await seedOwner())).changes).toEqual([]);
+  });
+
   it("captures raw web/API writes, coalesces updates, and keeps permanent tombstones", async () => {
     const user = await seedOwner(),
       id = randomUUID();

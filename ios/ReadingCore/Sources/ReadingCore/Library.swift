@@ -17,6 +17,7 @@ public struct Article: Codable, FetchableRecord, PersistableRecord, Identifiable
     public var queuePosition: Int64?
     public var tags: [String]?
     public var isDownloaded: Bool { !text.isEmpty }
+    public var isTextArticle: Bool { url.hasPrefix("text://") }
 
     public var estimatedReadingMinutes: Int? {
         // Match the web app's reading pace.
@@ -37,13 +38,15 @@ public struct PendingArticleDeletion: Equatable, FetchableRecord, Decodable, Sen
 }
 
 public enum LibraryError: LocalizedError {
-    case invalidURL, noContent, tooLarge, unsupported, http(Int)
+    case invalidURL, noContent, tooLarge, unsupported, invalidPastedText, pastedTextTooLarge, http(Int)
     public var errorDescription: String? {
         switch self {
         case .invalidURL: return "Enter a public HTTP or HTTPS link without a username or password."
         case .noContent: return "No readable article text found. This page may require login or JavaScript. Your link is still saved."
         case .tooLarge: return "This page exceeds the 5 MB test-build limit. Your link is still saved."
         case .unsupported: return "Version 0.1 reads HTML articles only. Open this document in your browser."
+        case .invalidPastedText: return "Enter article text without unsupported characters."
+        case .pastedTextTooLarge: return "This article is too long to save. Shorten the title or split the text into separate articles."
         case .http(let code): return "The website returned HTTP \(code). Your link is still saved."
         }
     }
@@ -197,18 +200,40 @@ public enum ArticleURL {
                 return existing
             }
             var article = Article(id: UUID().uuidString.lowercased(), url: url.absoluteString, title: url.host ?? "Saved article", text: "", note: "", isRead: false, isFavorite: false, createdAt: Date(), error: nil)
-            article.isArchived = destination == .archive
             article.tags = tags.isEmpty ? nil : tags
-            if !article.isArchived {
-                article.queuePosition = try nextQueuePosition(atTop: destination == .queueTop, in: db)
-            }
-            try article.insert(db)
-            if syncEnabled {
-                try enqueueCreate(article, in: db)
-                if article.isArchived { try enqueuePatch(id: article.id, patch: NativeLibraryPatch(isArchived: true), in: db) }
-            }
-            return article
+            return try insertArticle(article, destination: destination, in: db)
         }
+    }
+
+    @discardableResult public func saveText(title: String, text: String, destination: ArticleSaveDestination = .queueBottom) throws -> Article {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.contains("\0"), !title.contains("\0") else {
+            throw LibraryError.invalidPastedText
+        }
+        let id = UUID().uuidString.lowercased()
+        let firstLine = text.prefix { !$0.isNewline }
+        let resolvedTitle = title.isEmpty ? String(firstLine.prefix(100)) : title
+        let article = Article(id: id, url: NativeLibraryWire.pastedTextURL(id), title: resolvedTitle, text: text,
+                              note: "", isRead: false, isFavorite: false, createdAt: Date(), error: nil)
+        let mutation = NativeLibraryMutation(mutationId: id, kind: "create", articleId: id,
+            url: article.url, title: article.title, text: text, isRead: false, isFavorite: false)
+        guard try !exceedsSyncLimit(mutation) else { throw LibraryError.pastedTextTooLarge }
+        return try database.write { try insertArticle(article, destination: destination, in: $0) }
+    }
+
+    private func insertArticle(_ newArticle: Article, destination: ArticleSaveDestination, in db: Database) throws -> Article {
+        var article = newArticle
+        article.isArchived = destination == .archive
+        if !article.isArchived {
+            article.queuePosition = try nextQueuePosition(atTop: destination == .queueTop, in: db)
+        }
+        try article.insert(db)
+        if syncEnabled {
+            try enqueueCreate(article, in: db)
+            if article.isArchived { try enqueuePatch(id: article.id, patch: NativeLibraryPatch(isArchived: true), in: db) }
+        }
+        return article
     }
 
     /// Keep failed inbox files for recovery, but do not let one block other shared links.
@@ -280,7 +305,7 @@ public enum ArticleURL {
     public func removeDownloads() throws {
         try database.write { db in
             for article in try Article.fetchAll(db) { try retainText(article, in: db) }
-            try db.execute(sql: "UPDATE article SET text = '', error = CASE WHEN COALESCE((SELECT contentUnavailable FROM native_mapping WHERE localID = article.id), 0) THEN ? ELSE NULL END, downloadSuppressed = 1", arguments: [NativeLibraryError.contentUnavailable.errorDescription])
+            try db.execute(sql: "UPDATE article SET text = '', error = CASE WHEN COALESCE((SELECT contentUnavailable FROM native_mapping WHERE localID = article.id), 0) THEN ? ELSE NULL END, downloadSuppressed = 1 WHERE url NOT LIKE 'text://native/%'", arguments: [NativeLibraryError.contentUnavailable.errorDescription])
             for item in try pending(in: db) {
                 if let error = try quarantineError(item.mutation) {
                     try db.execute(sql: "UPDATE article SET error = ? WHERE id = ?", arguments: [error.errorDescription, item.localID])

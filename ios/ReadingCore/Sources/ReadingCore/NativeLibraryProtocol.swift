@@ -110,7 +110,6 @@ enum NativeLibraryWire {
     static let maxRequestBytes = 1_048_576
     static let maxCreateTextUTF16 = 200_000
     /// Keep in step with isNativeLibraryPublicURL in src/lib/native-library.ts.
-    /// This is an upload policy only: server-owned text:// articles can still be pulled.
     static func isPublicURL(_ value: String) -> Bool {
         guard value == value.trimmingCharacters(in: .whitespacesAndNewlines),
               let parts = URLComponents(string: value),
@@ -132,6 +131,8 @@ enum NativeLibraryWire {
         }
         return !decimal && !hex
     }
+    static func pastedTextURL(_ articleID: String) -> String { "text://native/\(articleID.lowercased())" }
+
     static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in

@@ -68,7 +68,7 @@ struct ManageStorageView: View {
                     confirmingRemoval = true
                 }.disabled(disabled).accessibilityIdentifier("removeAllDownloads")
             } footer: {
-                Text("Removes cached audio and downloaded article text from this iPhone. Saved links, titles, notes, and highlight quotes stay in your library. Download text again from each article when needed.")
+                Text("Removes cached audio and downloaded article text from this iPhone. Pasted articles, saved links, notes, and highlight quotes stay in your library. Download text again from each article when needed.")
             }
 
         }
