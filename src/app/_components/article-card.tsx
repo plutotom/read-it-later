@@ -1,5 +1,6 @@
 "use client";
 
+import { getDomainFromUrl } from "~/lib/article-url";
 import Link from "next/link";
 import { Star } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -46,14 +47,6 @@ export function ArticleCard({
   const formatReadingTime = (minutes: number) => {
     if (minutes < 1) return "< 1 min";
     return `${minutes} min`;
-  };
-
-  const getDomainFromUrl = (url: string) => {
-    try {
-      return new URL(url).hostname.replace("www.", "");
-    } catch {
-      return url;
-    }
   };
 
   const { paraEnabled } = useParaEnabled();

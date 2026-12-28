@@ -68,6 +68,7 @@ describe.skipIf(!url)("native library isolated local Postgres", () => {
       CREATE TABLE "read-it-later_article" (
         id uuid PRIMARY KEY, "userId" text NOT NULL REFERENCES "read-it-later_user"(id),
         url text NOT NULL, title text NOT NULL, content text NOT NULL,
+        "wordCount" integer, "readingTime" integer,
         "isRead" boolean NOT NULL DEFAULT false, "isFavorite" boolean NOT NULL DEFAULT false,
         "isArchived" boolean NOT NULL DEFAULT false, "shareToken" text, metadata jsonb,
         "createdAt" timestamptz NOT NULL DEFAULT now(), "updatedAt" timestamptz NOT NULL DEFAULT now()
@@ -111,6 +112,27 @@ describe.skipIf(!url)("native library isolated local Postgres", () => {
     expect((await pull("synthetic-bootstrap", page.cursor)).changes).toEqual(
       [],
     );
+  });
+
+  it("round-trips a native pasted article through the owner library", async () => {
+    const user = await seedOwner();
+    const articleId = randomUUID();
+    const url = `text://native/${articleId}`;
+    const text = "Quoted <sample> & notes.\n\nSecond paragraph.";
+    const mutation = create(articleId, { url, text });
+    await mutate(user, mutation);
+    await mutate(user, mutation);
+    const page = await pull(user);
+    expect(page.changes).toHaveLength(1);
+    expect(page.changes[0]?.article).toMatchObject({
+      id: articleId,
+      url,
+      text,
+    });
+    const [metadata] =
+      await connection`SELECT "wordCount", "readingTime" FROM "read-it-later_article" WHERE id = ${articleId}`;
+    expect(metadata).toMatchObject({ wordCount: 5, readingTime: 1 });
+    expect((await pull(await seedOwner())).changes).toEqual([]);
   });
 
   it("captures raw web/API writes, coalesces updates, and keeps permanent tombstones", async () => {

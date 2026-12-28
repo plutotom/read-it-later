@@ -201,6 +201,15 @@ private struct AccountReader: View {
         } catch { self.error = error.localizedDescription; return nil }
     }
 
+    func addText(title: String, text: String, destination: ArticleSaveDestination) -> Article? {
+        do {
+            guard let library else { return nil }
+            let article = try library.saveText(title: title, text: text, destination: destination)
+            refresh(); scheduleSync()
+            return article
+        } catch { self.error = error.localizedDescription; return nil }
+    }
+
     func download(_ article: Article, refreshContent: Bool = false) async {
         guard let library, !removingDownloads, refreshContent || !article.isDownloaded || article.error != nil,
               !downloading.contains(article.id), let url = URL(string: article.url) else { return }

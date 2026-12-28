@@ -4,6 +4,7 @@
 
 "use client";
 
+import { getDomainFromUrl } from "~/lib/article-url";
 import { type Article } from "~/types/article";
 import { Button } from "~/components/ui/button";
 import { ExternalLink, List } from "lucide-react";
@@ -21,13 +22,7 @@ export function PublicArticleReaderHeader({
   isTocOpen = false,
   onOpenToc,
 }: PublicArticleReaderHeaderProps) {
-  const domain = (() => {
-    try {
-      return new URL(article.url).hostname.replace("www.", "");
-    } catch {
-      return article.url;
-    }
-  })();
+  const domain = getDomainFromUrl(article.url);
 
   const readingTime = article.readingTime
     ? `${article.readingTime} min`

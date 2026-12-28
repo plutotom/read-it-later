@@ -5,6 +5,7 @@
 
 "use client";
 
+import { getDomainFromUrl } from "~/lib/article-url";
 import { type MouseEvent } from "react";
 import Link from "next/link";
 import { type Article } from "~/types/article";
@@ -83,13 +84,7 @@ export function ArticleReaderHeader({
     });
   };
 
-  const domain = (() => {
-    try {
-      return new URL(article.url).hostname.replace("www.", "");
-    } catch {
-      return article.url;
-    }
-  })();
+  const domain = getDomainFromUrl(article.url);
 
   const isPdfWithoutText = isPdfArticle(article) && !hasExtractedText(article);
 

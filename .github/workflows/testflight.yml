@@ -49,8 +49,8 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     env:
-      # Local Xteink release uses build 30. Manual run 13 must start at 31.
-      TESTFLIGHT_BUILD_OFFSET: "18"
+      # Local pasted-text release uses build 31. Manual run 13 must start at 32.
+      TESTFLIGHT_BUILD_OFFSET: "19"
       APP_GROUP: group.com.isaiahproctor.readitlater
       APPLE_TEAM_ID: 3CVY7K9AJ6
 

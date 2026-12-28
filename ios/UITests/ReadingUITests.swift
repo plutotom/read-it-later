@@ -72,7 +72,7 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove from Favorites"].waitForExistence(timeout: 10))
         app.buttons["dismissReadingOptions"].tap()
         app.buttons["Paper Drive"].tap()
-        app.buttons["Save a link"].tap()
+        app.buttons["Add article"].tap()
         let input = app.textFields["articleURLInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap()
         input.typeText("https://example.com/?from=paper-drive-sync-ui")
@@ -788,7 +788,7 @@ final class ReadingUITests: XCTestCase {
 
     @MainActor func testDefaultSaveDestinationStartsAtTopAndPersistsYourChoice() {
         let app = launchFreshApp()
-        let save = app.buttons["Save a link"]
+        let save = app.buttons["Add article"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         save.tap()
         let destination = app.buttons["articleSaveDestination"]
@@ -817,7 +817,7 @@ final class ReadingUITests: XCTestCase {
 
     @MainActor func testInvalidLinkKeepsDraftAndDuplicateKeepsOfflineText() throws {
         let app = launchFreshApp()
-        app.buttons["Save a link"].tap()
+        app.buttons["Add article"].tap()
         let input = app.textFields["articleURLInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
@@ -842,9 +842,36 @@ final class ReadingUITests: XCTestCase {
         XCTAssertTrue((reader.value as? String)?.contains("This text is already stored on this device.") == true)
     }
 
+    @MainActor func testPastedArticleSavesAndReopensOffline() {
+        let app = launchFreshApp()
+        app.buttons["Add article"].tap()
+        app.segmentedControls.buttons["Text"].tap()
+        let save = app.buttons["Save"]
+        XCTAssertFalse(save.isEnabled)
+
+        let body = app.textViews["pastedArticleBody"]
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        let text = "A short pasted article."
+        body.tap()
+        body.typeText(text)
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(body.waitForNonExistence(timeout: 5))
+
+        reopen(app)
+        let title = app.staticTexts[text]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Pasted text"].exists)
+        XCTAssertTrue(app.staticTexts["Estimated reading time: 1 minute"].exists)
+        title.tap()
+        let reader = app.textViews["articleText"]
+        XCTAssertTrue(reader.waitForExistence(timeout: 5))
+        XCTAssertTrue((reader.value as? String)?.contains(text) == true)
+    }
+
     @MainActor func testDownloadAndReopenArticle() throws {
         let app = launchFreshApp()
-        app.buttons["Save a link"].tap()
+        app.buttons["Add article"].tap()
         let input = app.textFields["articleURLInput"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()

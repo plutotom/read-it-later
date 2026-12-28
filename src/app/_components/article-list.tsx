@@ -5,6 +5,7 @@
 
 "use client";
 
+import { getDomainFromUrl } from "~/lib/article-url";
 import { type LibraryActions } from "../_hooks/use-library-actions";
 import { type Article } from "~/types/article";
 import { ArticleCard } from "./article-card";
@@ -159,14 +160,6 @@ export function ArticleList({
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
   }, [searchQuery, sortBy, filteredArticles.length]);
-
-  const getDomainFromUrl = (url: string) => {
-    try {
-      return new URL(url).hostname.replace("www.", "");
-    } catch {
-      return url;
-    }
-  };
 
   if (isLoading) {
     return (

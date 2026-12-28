@@ -48,20 +48,23 @@ const safeString = (maximum: number) =>
       "Invalid Unicode or NUL",
     );
 const id = z.uuid().transform((value) => value.toLowerCase());
-const create = z.strictObject({
-  mutationId: id,
-  kind: z.literal("create"),
-  articleId: id,
-  url: safeString(8192)
-    .min(1)
-    .refine(
-      (value) => value === value.trim() && isNativeLibraryPublicURL(value),
-    ),
-  title: safeString(2048),
-  text: safeString(200_000),
-  isRead: z.boolean(),
-  isFavorite: z.boolean(),
-});
+const create = z
+  .strictObject({
+    mutationId: id,
+    kind: z.literal("create"),
+    articleId: id,
+    url: safeString(8192).min(1),
+    title: safeString(2048),
+    text: safeString(200_000),
+    isRead: z.boolean(),
+    isFavorite: z.boolean(),
+  })
+  .refine(
+    ({ url, articleId, text }) =>
+      (url === url.trim() && isNativeLibraryPublicURL(url)) ||
+      (url === `text://native/${articleId}` && text.trim().length > 0),
+    { path: ["url"], message: "Invalid article source" },
+  );
 const update = z.strictObject({
   mutationId: id,
   kind: z.literal("update"),
