@@ -511,7 +511,7 @@ final class ReadingUITests: XCTestCase {
 
     @MainActor func testDeleteUndoInLibraryAndReaderKeepsLibraryInPlace() {
         let app = launchFreshApp()
-        let article = app.staticTexts["An offline test article"]
+        let article = app.cells.staticTexts["An offline test article"]
         XCTAssertTrue(article.waitForExistence(timeout: 15))
         let picker = app.segmentedControls.firstMatch
         let pickerY = picker.frame.minY
@@ -545,8 +545,8 @@ final class ReadingUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--reset-ui-test-library", "--ui-testing-overlapping-undo"]
         app.launch()
-        let first = app.staticTexts["An offline test article"]
-        let second = app.staticTexts["Another offline test article"]
+        let first = app.cells.staticTexts["An offline test article"]
+        let second = app.cells.staticTexts["Another offline test article"]
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         XCTAssertTrue(second.exists)
 
@@ -668,7 +668,7 @@ final class ReadingUITests: XCTestCase {
 
     @MainActor func testQueueTagsFindArchivedArticles() {
         let app = launchFreshApp()
-        let article = app.staticTexts["An offline test article"]
+        let article = app.cells.staticTexts["An offline test article"]
         XCTAssertTrue(article.waitForExistence(timeout: 15))
         let libraryPicker = app.segmentedControls.firstMatch
         let pickerY = libraryPicker.frame.minY
