@@ -30,6 +30,10 @@ struct ReaderView: View {
     @State private var presentedMedia: ReaderMedia?
     @State private var images: [ArticleImage] = []
     @State private var highlights: [Highlight] = []
+    @AppStorage("readerHighlightColor") private var defaultColor = HighlightColor.yellow
+    @AppStorage("readerHighlightPatterns") private var underlinePatterns = true
+    @State private var editingHighlight: Highlight?
+    @State private var editingListedHighlight: Highlight?
     @State private var showingHighlights = false
     @State private var highlightError: String?
     @State private var followVisibility: SpokenTextFollowVisibility = .hidden
@@ -85,7 +89,7 @@ struct ReaderView: View {
                             Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
                         }
                         if article.isDownloaded {
-                            HighlightTextView(articleID: id, text: article.text, images: images, blocks: blocks, presentMedia: { presentedMedia = $0 }, highlights: highlights, fontSize: readerSize,
+                            HighlightTextView(articleID: id, text: article.text, images: images, blocks: blocks, presentMedia: { presentedMedia = $0 }, highlights: highlights, underlinePatterns: underlinePatterns, editHighlight: { editingHighlight = $0 }, fontSize: readerSize,
                                               activeRange: textMatches ? player.currentChunk?.range : nil,
                                               wordRange: textMatches ? player.wordRange : nil,
                                               followToken: followToken,
@@ -102,7 +106,7 @@ struct ReaderView: View {
                                               play: { offset in
                                 preparationTask = Task { await listen(offset: offset) }
                             }) { range in
-                                let saved = model.mutate { _ = try $0.addHighlight(articleId: id, content: article.text, range: range) }
+                                let saved = model.mutate { _ = try $0.addHighlight(articleId: id, content: article.text, range: range, color: defaultColor) }
                                 loadHighlights()
                                 return saved
                             }
@@ -252,6 +256,7 @@ struct ReaderView: View {
                         Spacer(minLength: 0)
                         ReaderOverflowMenu(
                             context: chromeContext,
+                            underlinePatterns: $underlinePatterns,
                             shareURL: originalWebsiteURL,
                             onDismiss: {
                                 withAnimation(menuAnimation) { showingMenu = false }
@@ -338,6 +343,7 @@ struct ReaderView: View {
             preparationTask?.cancel()
             if let preparationID { player.cancelPreparation(preparationID) }
         }
+        .sheet(item: $editingHighlight, content: colorEditor)
         .sheet(isPresented: $showingHighlights) {
             NavigationStack {
                 List {
@@ -352,13 +358,8 @@ struct ReaderView: View {
                                 Text("Saved quote — article text has changed. This highlight is not painted in the reader.")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
-                            Picker("Color", selection: Binding(get: { highlight.color }, set: { color in
-                                if !model.mutate({ try $0.setHighlightColor(id: highlight.id, color: color) }) { highlightError = model.error; model.error = nil }
-                                loadHighlights()
-                            })) {
-                                ForEach(HighlightColor.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                            }
-                            .pickerStyle(.menu)
+                            Button("Color · \(highlight.color.rawValue.capitalized)") { editingListedHighlight = highlight }
+                                .buttonStyle(.borderless)
                             .accessibilityIdentifier("highlightColor")
                             Button("Remove highlight", role: .destructive) {
                                 if !model.mutate({ try $0.deleteHighlight(id: highlight.id) }) { highlightError = model.error; model.error = nil }
@@ -367,6 +368,7 @@ struct ReaderView: View {
                         }.padding(.vertical, 6)
                     }
                 }.navigationTitle("Highlights")
+                    .sheet(item: $editingListedHighlight, content: colorEditor)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingHighlights = false } } }
                     .alert("Could not update highlight", isPresented: Binding(get: { highlightError != nil }, set: { if !$0 { highlightError = nil } })) {
                         Button("OK") { highlightError = nil }
@@ -544,6 +546,27 @@ struct ReaderView: View {
             notes = try model.notes(articleId: id)
         }
         catch { model.error = error.localizedDescription }
+    }
+
+    private func colorEditor(_ item: Highlight) -> some View {
+        Group {
+            if let highlight = highlights.first(where: { $0.id == item.id }) {
+                HighlightColorSheet(color: highlight.color, defaultColor: $defaultColor, patterns: $underlinePatterns) { color in
+                    if !model.mutate({ try $0.setHighlightColor(id: item.id, color: color) }) {
+                        highlightError = model.error ?? "Please try again."
+                        model.error = nil
+                    }
+                    loadHighlights()
+                }
+            } else {
+                ContentUnavailableView("Highlight unavailable", systemImage: "highlighter")
+            }
+        }
+        .alert("Could not update highlight", isPresented: Binding(get: { highlightError != nil }, set: { if !$0 { highlightError = nil } })) {
+            Button("OK") { highlightError = nil }
+        } message: { Text(highlightError ?? "") }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     private func loadHighlights() {

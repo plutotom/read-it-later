@@ -72,6 +72,7 @@ struct ReaderActionBar: View {
 
 struct ReaderOverflowMenu: View {
     let context: ReaderActionCatalog.Context
+    @Binding var underlinePatterns: Bool
     let shareURL: URL?
     var onDismiss: () -> Void
     var onAction: (ReaderActionCatalog.Kind) -> Void
@@ -102,6 +103,9 @@ struct ReaderOverflowMenu: View {
                         .accessibilityHidden(true)
                 }
             }
+            Toggle("Underline patterns", isOn: $underlinePatterns)
+                .font(.subheadline)
+                .padding(.horizontal, 16)
         }
         .padding(.vertical, 12)
         Group {

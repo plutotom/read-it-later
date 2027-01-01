@@ -2,6 +2,10 @@ import SwiftUI
 import UIKit
 import ReadingCore
 
+private extension NSAttributedString.Key {
+    static let readerHighlightID = Self("PaperDriveHighlightID")
+}
+
 extension HighlightColor {
     var uiColor: UIColor {
         switch self {
@@ -25,6 +29,8 @@ struct HighlightTextView: UIViewRepresentable {
     let blocks: [ReaderBlock]
     let presentMedia: @MainActor (ReaderMedia) -> Void
     let highlights: [Highlight]
+    let underlinePatterns: Bool
+    let editHighlight: (Highlight) -> Void
     let fontSize: Double
     let activeRange: NSRange?
     let wordRange: NSRange?
@@ -144,7 +150,7 @@ struct HighlightTextView: UIViewRepresentable {
             let fontChanged = renderedFont != font
             let contentChanged = parent.images != next.images || parent.blocks != next.blocks
             let styleChanged = contentChanged || textChanged || fontChanged || renderedDarkMode != darkMode
-                || parent.highlights != next.highlights
+                || parent.highlights != next.highlights || parent.underlinePatterns != next.underlinePatterns
             let speechChanged = parent.activeRange != next.activeRange || parent.wordRange != next.wordRange
 
             if textChanged {
@@ -176,6 +182,11 @@ struct HighlightTextView: UIViewRepresentable {
                 }
                 for highlight in next.highlights {
                     guard let range = highlight.range(in: next.text) else { continue }
+                    attributed.addAttribute(.readerHighlightID, value: highlight.id, range: range)
+                    if next.underlinePatterns {
+                        attributed.addAttributes([.underlineStyle: highlight.color.pattern.style.rawValue,
+                                                  .underlineColor: UIColor.label], range: range)
+                    }
                     attributed.addAttribute(
                         .backgroundColor,
                         value: highlight.color.uiColor.withAlphaComponent(darkMode ? 0.38 : 0.3),
@@ -448,6 +459,14 @@ struct HighlightTextView: UIViewRepresentable {
             parent.onFollowVisibilityChange(visibility)
         }
 
+        private func highlightIsVisible(at offset: Int) -> Bool {
+            if parent.underlinePatterns { return true }
+            // Speech paint takes precedence over the highlight fill. Keep hidden highlights from intercepting taps.
+            return ![parent.activeRange, parent.wordRange].contains { range in
+                range.map { NSLocationInRange(offset, $0) } ?? false
+            }
+        }
+
         @objc func selectParagraph(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UITextView else { return }
             let point = gesture.location(in: view)
@@ -455,6 +474,18 @@ struct HighlightTextView: UIViewRepresentable {
             let containerPoint = CGPoint(x: point.x - view.textContainerInset.left, y: point.y - view.textContainerInset.top)
             guard view.layoutManager.usedRect(for: view.textContainer).contains(containerPoint) else { return }
             let offset = view.layoutManager.characterIndex(for: containerPoint, in: view.textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
+            let manager = view.layoutManager
+            let glyph = manager.glyphIndex(for: containerPoint, in: view.textContainer)
+            if glyph < manager.numberOfGlyphs,
+               manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer).contains(containerPoint),
+               let id = view.textStorage.attribute(.readerHighlightID, at: manager.characterIndexForGlyph(at: glyph), effectiveRange: nil) as? String,
+               highlightIsVisible(at: manager.characterIndexForGlyph(at: glyph)),
+               let highlight = parent.highlights.first(where: { $0.id == id }) {
+                paragraphSelection = nil
+                menu?.dismissMenu()
+                parent.editHighlight(highlight)
+                return
+            }
             let document = ListeningDocument(articleID: "selection", title: "", text: parent.text)
             guard let index = document.chunk(atUTF16Offset: offset) else { return }
             let range = document.paragraphs[document.chunks[index].paragraph]
