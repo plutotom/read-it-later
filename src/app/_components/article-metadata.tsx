@@ -41,7 +41,7 @@ export function ArticleMetadata({ article }: ArticleMetadataProps) {
         {article.author && <span>{article.author}</span>}
         {article.author && <span>·</span>}
         <span>{domain}</span>
-        {article.readingTime && (
+        {article.readingTime !== null && (
           <>
             <span>·</span>
             <span>{formatReadingTime(article.readingTime)}</span>

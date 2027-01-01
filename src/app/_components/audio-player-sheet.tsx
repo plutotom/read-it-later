@@ -7,6 +7,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { ChevronDown } from "lucide-react";
 import { createPortal } from "react-dom";
 import { cn } from "~/lib/utils";
 
@@ -276,6 +277,17 @@ export function AudioPlayerSheet({
         onPointerUpCapture={endDrag}
         onPointerCancelCapture={onPointerCancelCapture}
       >
+        {open && (
+          <button
+            type="button"
+            data-sheet-no-drag
+            className="player-collapse absolute top-2 right-3 z-10 rounded-full p-2"
+            aria-label="Collapse player"
+            onClick={onClose}
+          >
+            <ChevronDown className="size-5" />
+          </button>
+        )}
         <div className="audio-player-sheet__chrome shrink-0" aria-hidden>
           <div className="audio-player-sheet__grabber" />
         </div>

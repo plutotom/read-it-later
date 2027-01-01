@@ -1,15 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ArrowLeft,
-  Download,
-  HardDrive,
-  Loader2,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import { Download, HardDrive, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -117,35 +109,12 @@ export function ManageStorage() {
     "200 MB";
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-5 py-8 sm:px-8 sm:py-12">
-      <Link
-        href="/preferences"
-        className="text-muted-foreground hover:text-foreground mb-8 inline-flex min-h-10 items-center gap-2 text-sm transition-colors"
-      >
-        <ArrowLeft className="size-4" />
-        Preferences
-      </Link>
-      <div className="mb-8">
-        <p className="text-muted-foreground mb-2 text-xs font-medium tracking-[0.18em] uppercase">
-          This browser · This device
-        </p>
-        <h1
-          className="text-foreground text-4xl font-medium tracking-tight"
-          style={{ fontFamily: "var(--font-app-display)" }}
-        >
-          Manage storage
-        </h1>
-        <p className="text-foreground-soft mt-3 text-sm leading-relaxed">
-          A little room for your next listen. Choose how much audio to keep
-          here.
-        </p>
-      </div>
-
+    <div className="storage-panel">
       <section
         aria-labelledby="cache-heading"
-        className="border-rule bg-surface overflow-hidden rounded-2xl border shadow-[var(--shadow-soft)]"
+        className="border-rule bg-surface overflow-hidden rounded-2xl border"
       >
-        <div className="p-6 sm:p-8">
+        <div className="p-4">
           <div className="text-muted-foreground flex items-center gap-2 text-sm">
             <HardDrive className="size-4" />
             <h2 id="cache-heading">Cached audio</h2>
@@ -156,7 +125,7 @@ export function ManageStorage() {
             className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1"
           >
             <span
-              className="text-foreground text-5xl font-medium tracking-tight tabular-nums"
+              className="text-foreground text-3xl font-medium tracking-tight tabular-nums"
               data-testid="cache-usage"
             >
               {stats ? formatStorageBytes(used) : "—"}
@@ -192,7 +161,7 @@ export function ManageStorage() {
               : ""}
           </p>
         </div>
-        <div className="border-rule flex flex-wrap items-center justify-between gap-4 border-t px-6 py-5 sm:px-8">
+        <div className="border-rule flex flex-wrap items-center justify-between gap-4 border-t p-4">
           <div>
             <label
               id="cache-limit-label"
@@ -230,7 +199,7 @@ export function ManageStorage() {
             </SelectContent>
           </Select>
         </div>
-        <div className="border-rule flex flex-wrap items-center justify-between gap-4 border-t px-6 py-5 sm:px-8">
+        <div className="border-rule flex flex-wrap items-center justify-between gap-4 border-t p-4">
           <div className="max-w-sm">
             <h3 className="text-foreground text-sm font-medium">Clear cache</h3>
             <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
@@ -262,7 +231,7 @@ export function ManageStorage() {
 
       <section
         aria-labelledby="downloads-heading"
-        className="border-rule bg-surface mt-8 rounded-2xl border p-6 shadow-[var(--shadow-soft)] sm:p-8"
+        className="border-rule bg-surface mt-4 rounded-2xl border p-4"
       >
         <div className="flex items-start gap-3">
           <Download className="text-muted-foreground mt-0.5 size-4 shrink-0" />
@@ -303,11 +272,7 @@ export function ManageStorage() {
           : "Your browser may remove local files to reclaim space."}
       </p>
 
-      <div
-        className="mt-5 min-h-6 text-sm"
-        aria-live="polite"
-        aria-atomic="true"
-      >
+      <div className="mt-3 text-sm" aria-live="polite" aria-atomic="true">
         {busy && (
           <span className="text-muted-foreground inline-flex items-center gap-2">
             <Loader2 className="size-4 animate-spin" />

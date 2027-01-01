@@ -51,7 +51,7 @@ function ArticleArtwork({
   const initial = title.trim().charAt(0).toUpperCase() || "A";
 
   return (
-    <div className="bg-background-deep relative mx-auto aspect-square w-full max-w-[248px] overflow-hidden rounded-[14px] shadow-[0_8px_32px_rgba(0,0,0,0.28)]">
+    <div className="player-art bg-background-deep relative mx-auto aspect-square w-full max-w-[248px] overflow-hidden rounded-[14px] shadow-[0_8px_32px_rgba(0,0,0,0.28)]">
       {imageUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -111,12 +111,12 @@ export function AudioPlayerExpanded({
   const metaLine = [domain, author].filter(Boolean).join(" · ");
 
   return (
-    <div className="flex flex-col px-5 pt-2 pb-5">
+    <div className="player-content flex flex-col px-5 pt-2 pb-5">
       <div className="audio-player-sheet__section">
         <ArticleArtwork title={title} imageUrl={imageUrl} />
       </div>
 
-      <div className="audio-player-sheet__section mt-5 text-center">
+      <div className="player-meta audio-player-sheet__section mt-5 text-center">
         <h2 className="text-foreground line-clamp-3 text-[22px] leading-[1.2] font-semibold tracking-[-0.02em]">
           {title}
         </h2>
@@ -148,7 +148,7 @@ export function AudioPlayerExpanded({
       </div>
 
       <div
-        className="audio-player-sheet__section relative mt-6 flex items-center justify-between overflow-visible px-0.5 pb-1"
+        className="player-controls audio-player-sheet__section relative mt-6 flex items-center justify-between overflow-visible px-0.5 pb-1"
         data-sheet-no-drag
       >
         <PlaybackSpeedPicker

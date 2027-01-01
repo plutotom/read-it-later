@@ -46,6 +46,7 @@ import { ArticleWebView } from "./article-web-view";
 import { getArticleWebUrl, type ArticleViewMode } from "~/lib/article-web-view";
 
 interface ArticleReaderProps {
+  roomControls?: React.ReactNode;
   article: Article;
   onMarkAsRead?: () => void;
   initialNotes?: Note[];
@@ -54,6 +55,7 @@ interface ArticleReaderProps {
 
 export function ArticleReader({
   article,
+  roomControls,
   onMarkAsRead,
   initialNotes = [],
   returnTo,
@@ -247,6 +249,7 @@ export function ArticleReader({
       {/* m-slide-in uses transform; keep fixed/absolute docks outside it (iOS Safari) */}
       <div className="m-slide-in flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <ArticleReaderHeader
+          roomControls={roomControls}
           article={article}
           showSettings={showSettings}
           onToggleSettings={() => setShowSettings(!showSettings)}
@@ -310,7 +313,7 @@ export function ArticleReader({
                       <DocumentExtractionBanner article={article} />
                     )}
                     <ArticleMetadata article={article} />
-                    {initialNotes.length > 0 && (
+                    {!roomControls && initialNotes.length > 0 && (
                       <div className="border-rule bg-surface mt-8 rounded-2xl border p-4 shadow-[var(--shadow-soft)]">
                         <StandaloneNotes notes={initialNotes} />
                       </div>
@@ -322,7 +325,7 @@ export function ArticleReader({
               <>
                 <ArticleMetadata article={article} />
 
-                {initialNotes.length > 0 && (
+                {!roomControls && initialNotes.length > 0 && (
                   <div className="border-rule bg-surface mb-8 rounded-2xl border p-4 shadow-[var(--shadow-soft)]">
                     <StandaloneNotes notes={initialNotes} />
                   </div>

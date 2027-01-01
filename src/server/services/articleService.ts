@@ -195,7 +195,7 @@ export async function createArticleFromUrl(
       title: extracted.title,
       content: extracted.content,
       excerpt: extracted.excerpt ?? null,
-      author: extracted.author ?? null,
+      author: input.author ?? extracted.author ?? null,
       publishedAt: extracted.publishedAt ?? null,
       wordCount: extracted.wordCount ?? null,
       readingTime: extracted.readingTime ?? null,

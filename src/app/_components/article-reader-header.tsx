@@ -13,10 +13,12 @@ import { ReadingSettings } from "./reading-settings";
 import { Button } from "~/components/ui/button";
 import {
   Settings,
+  Globe,
+  Star,
   ArrowLeft,
   List,
   Archive,
-  ArchiveRestore,
+  Undo2,
 } from "lucide-react";
 import { type ArticleViewMode } from "~/lib/article-web-view";
 import { useRouter } from "next/navigation";
@@ -35,6 +37,7 @@ import {
 } from "~/lib/article-content-kind";
 
 interface ArticleReaderHeaderProps {
+  roomControls?: React.ReactNode;
   article: Article;
   showSettings: boolean;
   onToggleSettings: () => void;
@@ -50,6 +53,7 @@ interface ArticleReaderHeaderProps {
 
 export function ArticleReaderHeader({
   article,
+  roomControls,
   showSettings,
   onToggleSettings,
   fontSize,
@@ -69,6 +73,7 @@ export function ArticleReaderHeader({
     // Navigate the instant the article is removed from the cache, rather than
     // waiting for the server round-trip to finish.
     onOptimisticDelete: () => {
+      if (roomControls) return;
       withViewTransition(() => {
         router.push(returnTo);
       });
@@ -97,37 +102,69 @@ export function ArticleReaderHeader({
   return (
     <div className="bg-background/90 border-rule sticky top-0 z-20 border-b backdrop-blur-xl">
       <div className="flex items-center justify-between gap-1 px-3 py-2 sm:px-8 sm:py-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          asChild
-          className="text-foreground-soft hover:bg-foreground/10 hover:text-foreground h-10 shrink-0 rounded-full px-2.5 text-sm sm:h-9"
-        >
-          <Link
-            href={returnTo}
-            onClick={handleBackClick}
-            aria-label={getReturnToLabel(returnTo)}
-          >
-            <ArrowLeft className="h-4 w-4 sm:mr-1.5" aria-hidden />
-            <span className="hidden sm:inline">Close</span>
-          </Link>
-        </Button>
-
-        <div className="text-muted-foreground min-w-0 flex-1 px-1 text-center text-xs sm:px-3">
-          <div className="flex min-w-0 items-center justify-center gap-1.5 truncate sm:gap-2">
-            <span
-              className="bg-accent text-accent-foreground inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] text-[9px] font-bold"
-              aria-hidden
+        {roomControls ? (
+          <div className="room-tools">{roomControls}</div>
+        ) : (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              asChild
+              className="text-foreground-soft hover:bg-foreground/10 hover:text-foreground h-10 shrink-0 rounded-full px-2.5 text-sm sm:h-9"
             >
-              {domain.charAt(0).toUpperCase()}
-            </span>
-            <span className="truncate">{domain}</span>
-            <span aria-hidden>·</span>
-            <span className="shrink-0">{readingTime}</span>
-          </div>
-        </div>
-
+              <Link
+                href={returnTo}
+                onClick={handleBackClick}
+                aria-label={getReturnToLabel(returnTo)}
+              >
+                <ArrowLeft className="h-4 w-4 sm:mr-1.5" aria-hidden />
+                <span className="hidden sm:inline">Close</span>
+              </Link>
+            </Button>
+            <div className="text-muted-foreground min-w-0 flex-1 px-1 text-center text-xs sm:px-3">
+              <div className="flex min-w-0 items-center justify-center gap-1.5 truncate sm:gap-2">
+                <span
+                  className="bg-accent text-accent-foreground inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] text-[9px] font-bold"
+                  aria-hidden
+                >
+                  {domain.charAt(0).toUpperCase()}
+                </span>
+                <span className="truncate">{domain}</span>
+                <span aria-hidden>·</span>
+                <span className="shrink-0">{readingTime}</span>
+              </div>
+            </div>
+          </>
+        )}
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+          {roomControls && (
+            <>
+              {onViewModeChange && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Web view"
+                  aria-pressed={viewMode === "web"}
+                  onClick={() =>
+                    onViewModeChange(viewMode === "web" ? "reader" : "web")
+                  }
+                >
+                  <Globe />
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Favorite article"
+                aria-pressed={article.isFavorite}
+                onClick={() =>
+                  libraryActions.setFavorite(article.id, !article.isFavorite)
+                }
+              >
+                <Star fill={article.isFavorite ? "currentColor" : "none"} />
+              </Button>
+            </>
+          )}
           {viewMode === "reader" && hasToc && !isTocOpen && onOpenToc && (
             <Button
               variant="ghost"
@@ -161,6 +198,7 @@ export function ArticleReaderHeader({
             variant="ghost"
             size="icon"
             className="text-foreground-soft h-10 w-10 rounded-full sm:h-8 sm:w-8"
+            title={article.isArchived ? "Return to Queue" : "Archive article"}
             aria-label={
               article.isArchived ? "Back to Queue" : "Archive article"
             }
@@ -173,7 +211,7 @@ export function ArticleReaderHeader({
             }
           >
             {article.isArchived ? (
-              <ArchiveRestore className="h-4 w-4" />
+              <Undo2 className="h-4 w-4" />
             ) : (
               <Archive className="h-4 w-4" />
             )}

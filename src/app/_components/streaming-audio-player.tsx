@@ -249,7 +249,7 @@ export function StreamingAudioPlayer({
           onJumpToReadingPosition={jumpToText}
         />
         <div
-          className="border-rule mx-5 mb-6 space-y-3 border-t pt-4"
+          className="player-voice border-rule mx-5 mb-6 space-y-3 border-t pt-4"
           data-sheet-no-drag
         >
           <label
@@ -273,21 +273,26 @@ export function StreamingAudioPlayer({
               </option>
             ))}
           </select>
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            {snapshot.voice.wordTimings
-              ? "Highlights follow each word when timing is available."
-              : "Highlights follow the current paragraph."}{" "}
-            Changing voices restarts the current passage.
-          </p>
-          {snapshot.estimated && (
-            <p className="text-muted-foreground text-xs">
-              Duration is estimated until the audio is prepared.
+          <details>
+            <summary className="text-muted-foreground cursor-pointer text-xs">
+              Listening tips
+            </summary>
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              {snapshot.voice.wordTimings
+                ? "Highlights follow each word when timing is available."
+                : "Highlights follow the current paragraph."}{" "}
+              Changing voices restarts the current passage.
             </p>
-          )}
-          <p className="text-muted-foreground text-xs">
-            Select text in the article and choose “Listen from here” to start at
-            that paragraph.
-          </p>
+            {snapshot.estimated && (
+              <p className="text-muted-foreground text-xs">
+                Duration is estimated until the audio is prepared.
+              </p>
+            )}
+            <p className="text-muted-foreground text-xs">
+              Select text in the article and choose “Listen from here” to start
+              at that paragraph.
+            </p>
+          </details>
         </div>
       </AudioPlayerSheet>
     </>

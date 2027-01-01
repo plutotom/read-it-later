@@ -2,8 +2,8 @@
 
 import { Suspense, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
+import { Search, ArrowRight } from "lucide-react";
+
 import { currentPathFrom } from "~/lib/article-navigation";
 import { api } from "~/trpc/react";
 import { LibraryView } from "../../_components/library-view";
@@ -42,24 +42,29 @@ function SearchContent() {
     >
       <form
         key={params.toString()}
-        className="flex flex-wrap gap-2"
+        className="library-search"
         onSubmit={search}
       >
-        <Input
-          type="search"
-          name="q"
-          aria-label="Search your library"
-          placeholder="Search articles and tags"
-          defaultValue={q}
-          maxLength={200}
-          className="min-w-40 flex-1"
-        />
+        <div className="search-box">
+          <Search aria-hidden />
+          <input
+            type="search"
+            name="q"
+            aria-label="Search your library"
+            placeholder="Search library"
+            defaultValue={q}
+            maxLength={200}
+          />
+          <button type="submit" aria-label="Search" title="Search">
+            <ArrowRight />
+          </button>
+        </div>
         {(!!tags?.length || tag) && (
           <select
             name="tag"
             aria-label="Filter by tag"
             defaultValue={tag}
-            className="border-input bg-background max-w-48 rounded-md border px-3 text-sm"
+            onChange={(e) => e.currentTarget.form?.requestSubmit()}
           >
             <option value="">All tags</option>
             {tag && !tags?.some((item) => item.tag === tag) && (
@@ -72,7 +77,15 @@ function SearchContent() {
             ))}
           </select>
         )}
-        <Button type="submit">Search</Button>
+        {(q || tag) && (
+          <button
+            type="button"
+            className="clear-search"
+            onClick={() => router.push("/search")}
+          >
+            Clear filters
+          </button>
+        )}
       </form>
     </LibraryView>
   );

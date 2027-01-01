@@ -12,7 +12,9 @@ import type { Article } from "~/types/article";
 import { X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 
-export function AddArticleFormCard() {
+export function AddArticleFormCard({
+  metadataOnly = false,
+}: { metadataOnly?: boolean } = {}) {
   const {
     isAddFormOpen,
     setIsAddFormOpen,
@@ -21,7 +23,7 @@ export function AddArticleFormCard() {
   } = useContext(GeneralContext);
   const utils = api.useUtils();
   const isMetadataMode = !!metadataEditArticle;
-  const isOpen = isAddFormOpen || isMetadataMode;
+  const isOpen = (!metadataOnly && isAddFormOpen) || isMetadataMode;
 
   useEffect(() => {
     document.body.style.overflow = isOpen ? "hidden" : "";
@@ -41,11 +43,6 @@ export function AddArticleFormCard() {
     setIsAddFormOpen(false);
     setMetadataEditArticle(null);
   };
-
-  const { data: folders } = api.folder.getAll.useQuery(undefined, {
-    staleTime: 60_000,
-    enabled: isAddFormOpen && !isMetadataMode,
-  });
 
   const afterSave = async (article: Article) => {
     handleClose();
@@ -79,7 +76,6 @@ export function AddArticleFormCard() {
     title?: string;
     author?: string;
     publishedAt?: Date;
-    folderId?: string;
     tags?: string[];
     destination?: ArticleSaveDestination;
   }) => {
@@ -96,7 +92,6 @@ export function AddArticleFormCard() {
         title: data.title,
         author: data.author,
         publishedAt: data.publishedAt,
-        folderId: data.folderId,
         tags: data.tags,
         destination: data.destination,
         url: data.url,
@@ -105,7 +100,6 @@ export function AddArticleFormCard() {
       // URL mode
       await createArticle.mutateAsync({
         url: data.url,
-        folderId: data.folderId,
         tags: data.tags,
         destination: data.destination,
       });
@@ -182,7 +176,6 @@ export function AddArticleFormCard() {
           >
             <AddArticleForm
               onSubmit={handleArticleSubmit}
-              folders={folders}
               isLoading={
                 createArticle.isPending ||
                 createArticleFromText.isPending ||

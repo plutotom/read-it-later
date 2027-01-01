@@ -16,6 +16,7 @@ import {
 } from "~/components/ui/dropdown-menu";
 import {
   MoreVertical,
+  Undo2,
   ExternalLink,
   Pencil,
   Archive,
@@ -30,7 +31,7 @@ import {
   Star,
   Tag,
 } from "lucide-react";
-import { type ArticleViewMode } from "~/lib/article-web-view";
+import { getArticleWebUrl, type ArticleViewMode } from "~/lib/article-web-view";
 import { ParaToggle } from "./para-toggle";
 import { useParaEnabled } from "~/hooks/use-para-enabled";
 import { useSetArticleRead } from "../_hooks/use-set-article-read";
@@ -89,6 +90,7 @@ export function ArticleActionsMenu({
   const { paraEnabled } = useParaEnabled();
   const { setRead, isPending: isReadPending } = useSetArticleRead();
   const utils = api.useUtils();
+  const original = getArticleWebUrl(article.url);
   const queued = article.tags?.includes("xteink") ?? false;
   const device = api.article.setXteink.useMutation({
     onSuccess: async (_, input) => {
@@ -158,7 +160,11 @@ export function ArticleActionsMenu({
             <MoreVertical className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align={align} className="w-48">
+        <DropdownMenuContent
+          align={align}
+          className="article-options w-56"
+          sideOffset={7}
+        >
           {onViewModeChange && (
             <DropdownMenuItem
               onPointerDown={preventMenuClickThrough}
@@ -178,18 +184,22 @@ export function ArticleActionsMenu({
             </DropdownMenuItem>
           )}
 
-          <DropdownMenuItem
-            onPointerDown={preventMenuClickThrough}
-            onClick={(e) => {
-              e.stopPropagation();
-              window.open(article.url, "_blank");
-            }}
-          >
-            <ExternalLink className="mr-2 h-4 w-4" />
-            Open Original
-          </DropdownMenuItem>
-
-          <DropdownMenuSeparator />
+          {original && (
+            <>
+              {" "}
+              <DropdownMenuItem
+                onPointerDown={preventMenuClickThrough}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.open(original, "_blank", "noopener,noreferrer");
+                }}
+              >
+                <ExternalLink className="mr-2 h-4 w-4" />
+                Open Original
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
 
           <DropdownMenuItem
             onPointerDown={preventMenuClickThrough}
@@ -294,6 +304,7 @@ export function ArticleActionsMenu({
             </>
           )}
 
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={device.isPending}
             onPointerDown={preventMenuClickThrough}
@@ -320,7 +331,11 @@ export function ArticleActionsMenu({
               }
             }}
           >
-            <Archive className="mr-2 h-4 w-4" />
+            {article.isArchived ? (
+              <Undo2 />
+            ) : (
+              <Archive className="mr-2 h-4 w-4" />
+            )}
             {article.isArchived ? "Back to Queue" : "Archive"}
           </DropdownMenuItem>
 
@@ -338,6 +353,7 @@ export function ArticleActionsMenu({
             </DropdownMenuItem>
           )}
 
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             onPointerDown={preventMenuClickThrough}
             onSelect={(event) => {
@@ -345,7 +361,7 @@ export function ArticleActionsMenu({
               setMenuOpen(false);
               setDeleteConfirmOpen(true);
             }}
-            className="text-red-400 focus:bg-red-900/30 focus:text-red-400"
+            className="delete-option text-red-400 focus:bg-red-900/30 focus:text-red-400"
           >
             <Trash2 className="mr-2 h-4 w-4" />
             Delete

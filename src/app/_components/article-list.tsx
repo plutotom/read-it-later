@@ -37,7 +37,6 @@ interface ArticleListProps {
   onArchive?: (articleId: string) => void;
   onUnarchive?: (articleId: string) => void;
   onDelete?: (articleId: string) => void;
-  onMoveToFolder?: (articleId: string, folderId: string | null) => void;
   showSearch?: boolean;
   showFilters?: boolean;
   /** Show the unread filter in the Queue. */
@@ -56,7 +55,6 @@ export function ArticleList({
   onArchive,
   onUnarchive,
   onDelete,
-  onMoveToFolder,
   showSearch = true,
   showFilters = false,
   showUnreadFilter = false,
@@ -371,9 +369,6 @@ export function ArticleList({
                     onArchive={() => onArchive?.(article.id)}
                     onUnarchive={() => onUnarchive?.(article.id)}
                     onDelete={() => onDelete?.(article.id)}
-                    onMoveToFolder={(folderId) =>
-                      onMoveToFolder?.(article.id, folderId)
-                    }
                   />
                 ))}
               </div>

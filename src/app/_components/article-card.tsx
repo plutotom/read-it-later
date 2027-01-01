@@ -23,7 +23,6 @@ interface ArticleCardProps {
   onArchive?: () => void;
   onUnarchive?: () => void;
   onDelete?: () => void;
-  onMoveToFolder?: (folderId: string | null) => void;
   showActions?: boolean;
   isOnPara?: boolean;
   /** Listen progress as a fraction (0-1), undefined if no audio */
@@ -39,7 +38,6 @@ export function ArticleCard({
   onArchive,
   onUnarchive,
   onDelete,
-  onMoveToFolder: _onMoveToFolder,
   showActions = true,
   isOnPara = false,
   listenProgress,
