@@ -483,3 +483,30 @@
     transition: none;
   }
 }
+.room-actions .queue-action {
+  gap: 5px;
+  padding-inline: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.archived-label {
+  color: var(--room-green);
+  font-weight: 600;
+}
+.room-actions button:active,
+.reading-pane .sticky button:active {
+  transform: scale(0.94);
+}
+.capture-details input[aria-label="Tags"]:last-child:nth-child(odd) {
+  grid-column: 1/-1;
+}
+@media (hover: none) {
+  .room-row:has(.room-actions) > a {
+    padding-bottom: 46px;
+  }
+}
+.room-source .archived-label {
+  margin-left: auto;
+  font-size: 11px;
+  flex: none;
+}

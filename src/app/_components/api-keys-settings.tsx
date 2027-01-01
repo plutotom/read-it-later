@@ -73,9 +73,9 @@ export function ApiKeysSettings() {
   };
 
   return (
-    <Card className="bg-card mt-6 border-gray-700">
+    <Card className="bg-surface border-rule mt-3">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-white">
+        <CardTitle className="text-foreground flex items-center gap-2">
           <KeyRound className="h-5 w-5" />
           API Keys
         </CardTitle>
@@ -90,18 +90,18 @@ export function ApiKeysSettings() {
       <CardContent className="space-y-6">
         {paraEnabled && (
           <div className="space-y-2">
-            <Label className="text-white">Manifest URL</Label>
+            <Label className="text-foreground">Manifest URL</Label>
             <div className="flex gap-2">
               <Input
                 readOnly
                 value={manifestUrl}
-                className="border-gray-600 bg-gray-900 font-mono text-xs text-gray-200"
+                className="border-rule bg-background text-foreground-soft font-mono text-xs"
               />
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
-                className="shrink-0 border-gray-600"
+                className="border-rule shrink-0"
                 aria-label="Copy manifest URL"
                 onClick={() =>
                   void copyToClipboard(manifestUrl, "manifest", "Manifest URL")
@@ -114,22 +114,22 @@ export function ApiKeysSettings() {
                 )}
               </Button>
             </div>
-            <p className="text-xs text-gray-400">
+            <p className="text-muted-foreground text-xs">
               Set this URL on your device, plus an API key below.
             </p>
           </div>
         )}
 
         {newKey && (
-          <div className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-4">
-            <p className="text-sm font-medium text-amber-200">
+          <div className="rounded-lg border border-amber-700/50 bg-amber-500/10 p-4">
+            <p className="text-foreground text-sm font-medium">
               Copy your new API key now — it won&apos;t be shown again.
             </p>
             <div className="mt-2 flex gap-2">
               <Input
                 readOnly
                 value={newKey}
-                className="border-gray-600 bg-gray-900 font-mono text-xs"
+                className="border-rule bg-background font-mono text-xs"
               />
               <Button
                 type="button"
@@ -149,7 +149,7 @@ export function ApiKeysSettings() {
               type="button"
               variant="ghost"
               size="sm"
-              className="mt-2 text-gray-400"
+              className="text-muted-foreground mt-2"
               onClick={() => setNewKey(null)}
             >
               Dismiss
@@ -163,7 +163,7 @@ export function ApiKeysSettings() {
               placeholder="Key label (e.g. Heltec bedroom)"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              className="border-gray-600 bg-gray-900"
+              className="border-rule bg-background"
             />
             <Button
               type="button"
@@ -187,7 +187,7 @@ export function ApiKeysSettings() {
               type="button"
               variant={accessLevel === "readwrite" ? "default" : "outline"}
               size="sm"
-              className="border-gray-600"
+              className="border-rule"
               onClick={() => setAccessLevel("readwrite")}
             >
               Read &amp; write
@@ -196,7 +196,7 @@ export function ApiKeysSettings() {
               type="button"
               variant={accessLevel === "read" ? "default" : "outline"}
               size="sm"
-              className="border-gray-600"
+              className="border-rule"
               onClick={() => setAccessLevel("read")}
             >
               Read-only
@@ -210,7 +210,7 @@ export function ApiKeysSettings() {
               Xteink / OPDS
             </Button>
           </div>
-          <p className="text-xs text-gray-400">
+          <p className="text-muted-foreground text-xs">
             {accessLevel === "opds" ? (
               <span className="break-all">
                 Only articles tagged xteink. In CrossPoint use{" "}
@@ -219,7 +219,7 @@ export function ApiKeysSettings() {
                 password.
               </span>
             ) : accessLevel === "readwrite" ? (
-              "Can read and modify your library (articles, folders, highlights, notes)."
+              "Can read and modify your library (articles, highlights, notes)."
             ) : paraEnabled ? (
               "Can only read your library. Use for the Para e-reader or read-only integrations."
             ) : (
@@ -230,20 +230,22 @@ export function ApiKeysSettings() {
 
         {isLoading ? (
           <div className="flex justify-center py-4">
-            <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
+            <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
           </div>
         ) : keys.length === 0 ? (
-          <p className="text-sm text-gray-400">No API keys yet.</p>
+          <p className="text-muted-foreground text-sm">No API keys yet.</p>
         ) : (
           <ul className="space-y-2">
             {keys.map((key) => (
               <li
                 key={key.id}
-                className="flex items-center justify-between rounded-lg border border-gray-700 px-3 py-2"
+                className="border-rule flex items-center justify-between rounded-lg border px-3 py-2"
               >
                 <div>
-                  <p className="text-sm font-medium text-white">{key.label}</p>
-                  <p className="font-mono text-xs text-gray-400">
+                  <p className="text-foreground text-sm font-medium">
+                    {key.label}
+                  </p>
+                  <p className="text-muted-foreground font-mono text-xs">
                     {!key.scopes.includes("opds:read") &&
                       `ril_${key.keyPrefix}… · `}
                     {key.scopes.includes("opds:read")
@@ -255,7 +257,7 @@ export function ApiKeysSettings() {
                   </p>
                   {key.lastUsedAt && (
                     <p
-                      className="text-xs text-gray-500"
+                      className="text-muted-foreground text-xs"
                       suppressHydrationWarning
                     >
                       Last used {new Date(key.lastUsedAt).toLocaleDateString()}

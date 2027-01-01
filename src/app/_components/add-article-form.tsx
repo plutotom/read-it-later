@@ -6,18 +6,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type Folder } from "~/types/folder";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Alert, AlertDescription } from "~/components/ui/alert";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { RichTextInput } from "./rich-text-input";
 import { FileText, Link } from "lucide-react";
 import { cn } from "~/lib/utils";
@@ -36,18 +28,15 @@ interface AddArticleFormProps {
     title?: string;
     author?: string;
     publishedAt?: Date;
-    folderId?: string;
     tags?: string[];
     destination?: ArticleSaveDestination;
   }) => Promise<void>;
-  folders?: Folder[];
   isLoading?: boolean;
   onCancel?: () => void;
   variant?: AddArticleFormVariant;
   initialValues?: {
     url?: string;
     title?: string;
-    folderId?: string;
     tags?: string[];
   };
   submitLabel?: string;
@@ -55,7 +44,6 @@ interface AddArticleFormProps {
 
 export function AddArticleForm({
   onSubmit,
-  folders = [],
   isLoading = false,
   onCancel,
   variant = "add",
@@ -72,9 +60,6 @@ export function AddArticleForm({
     useState<ArticleSaveDestination>();
   const destination = selectedDestination ?? defaultDestination;
   const [url, setUrl] = useState(initialValues?.url ?? "");
-  const [folderId, setFolderId] = useState<string>(
-    initialValues?.folderId ?? "",
-  );
   const [tagsInput, setTagsInput] = useState(
     initialValues?.tags?.join(", ") ?? "",
   );
@@ -100,7 +85,6 @@ export function AddArticleForm({
     if (initialValues) {
       setUrl(initialValues.url ?? "");
       setTitle(initialValues.title ?? "");
-      setFolderId(initialValues.folderId ?? "");
       setTagsInput(initialValues.tags?.join(", ") ?? "");
     }
   }, [initialValues]);
@@ -168,7 +152,6 @@ export function AddArticleForm({
         await onSubmit({
           url: normalizedUrl,
           title: title.trim(),
-          folderId: folderId || undefined,
           tags: tags.length > 0 ? tags : undefined,
         });
         return;
@@ -181,7 +164,6 @@ export function AddArticleForm({
           author: author.trim() || undefined,
           publishedAt: new Date(),
           destination,
-          folderId: folderId || undefined,
           tags: tags.length > 0 ? tags : undefined,
           url: normalizedUrl || undefined,
         });
@@ -189,7 +171,6 @@ export function AddArticleForm({
         await onSubmit({
           url: normalizedUrl,
           destination,
-          folderId: folderId || undefined,
           tags: tags.length > 0 ? tags : undefined,
         });
       }
@@ -197,7 +178,6 @@ export function AddArticleForm({
       // Reset form on success (add flow only)
       if (!isMetadataMode) {
         setUrl("");
-        setFolderId("");
         setSelectedDestination(undefined);
         setTagsInput("");
         setContent("");
@@ -270,13 +250,11 @@ export function AddArticleForm({
       await onSubmit({
         url: normalizedUrl,
         destination,
-        folderId: folderId || undefined,
         tags: tags.length > 0 ? tags : undefined,
       });
 
       // Reset form on success
       setUrl("");
-      setFolderId("");
       setSelectedDestination(undefined);
       setTagsInput("");
     } catch (error) {
@@ -642,33 +620,6 @@ export function AddArticleForm({
           className={inputClassName}
         />
       </div>
-
-      {folders.length > 0 && (
-        <details className="space-y-2">
-          <summary className="text-foreground-soft cursor-pointer text-sm">
-            Folder (optional)
-          </summary>
-          <Select
-            value={folderId || "none"}
-            onValueChange={(value) =>
-              setFolderId(value === "none" ? "" : value)
-            }
-            disabled={isLoading || isPasting}
-          >
-            <SelectTrigger aria-label="Folder" className={inputClassName}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">No folder</SelectItem>
-              {folders.map((folder) => (
-                <SelectItem key={folder.id} value={folder.id}>
-                  {folder.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </details>
-      )}
 
       {errors.general && (
         <Alert variant="destructive">

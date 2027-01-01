@@ -44,11 +44,6 @@ export function AddArticleFormCard({
     setMetadataEditArticle(null);
   };
 
-  const { data: folders } = api.folder.getAll.useQuery(undefined, {
-    staleTime: 60_000,
-    enabled: !metadataOnly && isAddFormOpen && !isMetadataMode,
-  });
-
   const afterSave = async (article: Article) => {
     handleClose();
     const returnTo = article.isArchived ? "/archived" : "/";
@@ -81,7 +76,6 @@ export function AddArticleFormCard({
     title?: string;
     author?: string;
     publishedAt?: Date;
-    folderId?: string;
     tags?: string[];
     destination?: ArticleSaveDestination;
   }) => {
@@ -98,7 +92,6 @@ export function AddArticleFormCard({
         title: data.title,
         author: data.author,
         publishedAt: data.publishedAt,
-        folderId: data.folderId,
         tags: data.tags,
         destination: data.destination,
         url: data.url,
@@ -107,7 +100,6 @@ export function AddArticleFormCard({
       // URL mode
       await createArticle.mutateAsync({
         url: data.url,
-        folderId: data.folderId,
         tags: data.tags,
         destination: data.destination,
       });
@@ -184,7 +176,6 @@ export function AddArticleFormCard({
           >
             <AddArticleForm
               onSubmit={handleArticleSubmit}
-              folders={folders}
               isLoading={
                 createArticle.isPending ||
                 createArticleFromText.isPending ||

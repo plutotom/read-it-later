@@ -28,7 +28,6 @@ export function Capture() {
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [tags, setTags] = useState("");
-  const [folder, setFolder] = useState("");
   const [error, setError] = useState("");
   const [details, setDetails] = useState(false);
   const [expanded, setExpanded] = useState<boolean>();
@@ -43,9 +42,6 @@ export function Capture() {
   const utils = api.useUtils();
   const link = api.article.create.useMutation(),
     pasted = api.article.createFromText.useMutation();
-  const folders = api.folder.getAll.useQuery(undefined, {
-    enabled: open && details,
-  });
   const draft = useMemo(() => inspectDraft(text), [text]);
   const big = expanded ?? draft.large;
   const lines = useMemo(
@@ -196,7 +192,6 @@ export function Capture() {
       destination: place ?? destination,
       author: author.trim() || undefined,
       tags: parsed,
-      folderId: folder || undefined,
     };
     try {
       if (draft.url) await link.mutateAsync({ ...input, url: draft.url });
@@ -224,7 +219,6 @@ export function Capture() {
       setTitle("");
       setAuthor("");
       setTags("");
-      setFolder("");
       setDetails(false);
       setPlace(undefined);
       show(false);
@@ -439,18 +433,6 @@ export function Capture() {
               value={tags}
               onChange={(e) => setTags(e.target.value)}
             />
-            <select
-              aria-label="Folder"
-              value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-            >
-              <option value="">No folder</option>
-              {folders.data?.map((f) => (
-                <option value={f.id} key={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
           </div>
         )}
         {(error || draft.error) && <p role="alert">{error || draft.error}</p>}

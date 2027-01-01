@@ -11,7 +11,7 @@ import {
 } from "react";
 import {
   Archive,
-  ArchiveRestore,
+  Undo2,
   ArrowUpDown,
   BookOpen,
   Check,
@@ -35,6 +35,8 @@ import { useParaEnabled } from "~/hooks/use-para-enabled";
 import { buildArticlePath } from "~/lib/article-navigation";
 import { getDomainFromUrl } from "~/lib/article-url";
 import { orderLibrary, sortNames, type RoomSort } from "~/lib/reading-room";
+import { useMutationState } from "@tanstack/react-query";
+import { getMutationKey } from "@trpc/react-query";
 import { api } from "~/trpc/react";
 import type { Article } from "~/types/article";
 
@@ -93,18 +95,58 @@ function Room({
   const read = useSetArticleRead();
   const activeLink = useRef<HTMLAnchorElement>(null);
   const [deviceOnly, setDeviceOnly] = useState(false);
-  const rows = useMemo(
-    () =>
-      orderLibrary(
-        (articles ?? []).filter(
+  // Keep pending edits visible across the reader, menu and list. Failed
+  // mutations drop out automatically, revealing the unchanged query data.
+  const moves = useMutationState({
+    filters: {
+      mutationKey: getMutationKey(api.article.changeQueue),
+      status: "pending",
+    },
+    select: (m) => m.state.variables as { id: string; action: string },
+  });
+  const edits = useMutationState({
+    filters: {
+      mutationKey: getMutationKey(api.article.organize),
+      status: "pending",
+    },
+    select: (m) =>
+      m.state.variables as { id: string; patch: { isFavorite?: boolean } },
+  });
+  const rows = useMemo(() => {
+    const pendingMoves = new Map(moves.map((m) => [m.id, m.action]));
+    const pendingFavorites = new Map(
+      edits
+        .filter((m) => m.patch.isFavorite !== undefined)
+        .map((m) => [m.id, m.patch.isFavorite]),
+    );
+    return orderLibrary(
+      (articles ?? [])
+        .map((a) => {
+          const move = pendingMoves.get(a.id);
+          const favorite = pendingFavorites.get(a.id);
+          if (!move && favorite === undefined) return a;
+          return {
+            ...a,
+            isFavorite: favorite ?? a.isFavorite,
+            isArchived:
+              move === "archive"
+                ? true
+                : move === "restore"
+                  ? false
+                  : a.isArchived,
+          };
+        })
+        .filter(
           (a) =>
+            (title !== "Queue" || !a.isArchived) &&
+            (title !== "Archive" || a.isArchived) &&
+            (title !== "Favorites" || a.isFavorite) &&
             (!unread || !a.isRead) &&
             (!deviceOnly || a.tags?.includes("xteink")),
         ),
-        sort,
-      ),
-    [articles, sort, unread, deviceOnly],
-  );
+      sort,
+    );
+  }, [articles, sort, unread, deviceOnly, title, moves, edits]);
   const index = Math.max(
     0,
     rows.findIndex((a) => a.id === selected),
@@ -379,6 +421,9 @@ function Room({
                     <span className="room-source">
                       <b>{source.slice(0, 1).toUpperCase()}</b>
                       <span className="truncate">{source}</span>
+                      {a.isArchived && (
+                        <span className="archived-label">Archived</span>
+                      )}
                     </span>
                     <strong>{a.title}</strong>
                     <small>
@@ -400,10 +445,14 @@ function Room({
                       <Star />
                     </button>
                     <button
-                      aria-label={a.isArchived ? "Restore" : "Archive"}
+                      className="queue-action"
+                      title={
+                        a.isArchived ? "Return to Queue" : "Archive article"
+                      }
                       onClick={() => archive(a)}
                     >
-                      {a.isArchived ? <ArchiveRestore /> : <Archive />}
+                      {a.isArchived ? <Undo2 /> : <Archive />}
+                      {a.isArchived ? "To Queue" : "Archive"}
                     </button>
                     <ArticleActionsMenu
                       article={a}

@@ -65,11 +65,11 @@ it("shows a setup action when no password exists", async () => {
   ).toBe("Set up password");
 });
 
-it("links to the coming next formats page", async () => {
+it("keeps the roadmap out of settings", async () => {
   await mount(true);
   expect(
     container.querySelector('a[href="/preferences/coming-soon"]')?.textContent,
-  ).toContain("Coming next");
+  ).toBeUndefined();
 });
 
 it("does not misreport an unknown status as a missing password", async () => {
@@ -98,4 +98,25 @@ it("keeps the saved PARA setting when the server rejects a change", async () => 
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not save the PARA preference",
   );
+});
+
+it("applies the light theme immediately and rolls back a rejected save", async () => {
+  await mount(true);
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    .mockResolvedValueOnce(new Response(null, { status: 500 }));
+  const light =
+    container.querySelector<HTMLButtonElement>(".theme-pair button")!;
+  await act(async () => {
+    light.click();
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+  expect(light.getAttribute("aria-pressed")).toBe("false");
+  expect(document.documentElement.classList.contains("dark")).toBe(true);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not save the theme",
+  );
+  localStorage.removeItem("ril.theme");
+  document.documentElement.removeAttribute("data-theme");
+  document.documentElement.classList.remove("dark");
 });

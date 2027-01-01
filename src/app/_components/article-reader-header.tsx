@@ -18,7 +18,7 @@ import {
   ArrowLeft,
   List,
   Archive,
-  ArchiveRestore,
+  Undo2,
 } from "lucide-react";
 import { type ArticleViewMode } from "~/lib/article-web-view";
 import { useRouter } from "next/navigation";
@@ -198,6 +198,7 @@ export function ArticleReaderHeader({
             variant="ghost"
             size="icon"
             className="text-foreground-soft h-10 w-10 rounded-full sm:h-8 sm:w-8"
+            title={article.isArchived ? "Return to Queue" : "Archive article"}
             aria-label={
               article.isArchived ? "Back to Queue" : "Archive article"
             }
@@ -210,7 +211,7 @@ export function ArticleReaderHeader({
             }
           >
             {article.isArchived ? (
-              <ArchiveRestore className="h-4 w-4" />
+              <Undo2 className="h-4 w-4" />
             ) : (
               <Archive className="h-4 w-4" />
             )}

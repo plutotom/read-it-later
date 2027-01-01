@@ -4,32 +4,35 @@ import { useState, useEffect } from "react";
 import { DestinationSelect } from "~/app/_components/destination-select";
 import { useSaveDestination } from "~/lib/save-destination";
 import { useSession } from "~/lib/auth-client";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "~/components/ui/card";
-import { Label } from "~/components/ui/label";
+import { authClient } from "~/lib/auth-client";
+import { useBrowserStorage } from "~/app/_components/browser-storage-provider";
+import { persistTheme, isLightTheme, readStoredTheme } from "~/lib/theme";
 import { Switch } from "~/components/ui/switch";
 import {
-  Moon,
-  Sun,
-  Loader2,
-  Volume2,
-  HardDrive,
-  Library,
-  ChevronRight,
+  ArrowLeft,
+  BookOpen,
+  Check,
+  Headphones,
   Tablet,
+  UserRound,
+  ChevronRight,
+  Loader2,
+  HardDrive,
 } from "lucide-react";
+import "~/app/_components/reading-room.css";
+import "./settings.css";
 import { setParaEnabled } from "~/hooks/use-para-enabled";
 import Link from "next/link";
 import { DEFAULT_VOICE } from "~/lib/tts-voices";
 import { TTSUsageDisplay } from "~/app/_components/tts-usage-display";
 import { VoiceSelector } from "~/app/_components/voice-selector";
 import { ApiKeysSettings } from "~/app/_components/api-keys-settings";
-import { Layout } from "~/app/_components/layout";
+const sections = [
+  ["reading", "Reading", BookOpen],
+  ["audio", "Listening", Headphones],
+  ["devices", "Devices & storage", Tablet],
+  ["account", "Account", UserRound],
+] as const;
 
 export default function PreferencesPage() {
   const { data: session } = useSession();
@@ -38,7 +41,12 @@ export default function PreferencesPage() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [ttsVoiceName, setTtsVoiceName] = useState(DEFAULT_VOICE);
   const [paraEnabled, setParaEnabledState] = useState(true);
+  const storage = useBrowserStorage();
+  const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  useEffect(() => {
+    setTheme(isLightTheme(readStoredTheme()) ? "light" : "dark");
+  }, []);
   const [isSavingVoice, setIsSavingVoice] = useState(false);
   const [paraError, setParaError] = useState(false);
   const [isSavingPara, setIsSavingPara] = useState(false);
@@ -62,9 +70,7 @@ export default function PreferencesPage() {
             hasPassword?: boolean;
             paraEnabled?: boolean;
           };
-          if (data.theme) {
-            setTheme(data.theme);
-          }
+
           if (data.ttsVoiceName) {
             setTtsVoiceName(data.ttsVoiceName);
           }
@@ -92,25 +98,32 @@ export default function PreferencesPage() {
     }
   }, [userId]);
 
-  const handleThemeChange = async (isDark: boolean) => {
-    const newTheme = isDark ? "dark" : "light";
+  const handleThemeChange = async (newTheme: "light" | "dark") => {
+    if (theme === newTheme) return;
+    const previous = readStoredTheme();
+    setSaveError("");
+    persistTheme(newTheme === "light" ? "parchment" : "forest");
     setTheme(newTheme);
     setIsSaving(true);
 
     try {
-      await fetch("/api/preferences", {
+      const response = await fetch("/api/preferences", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ theme: newTheme }),
       });
-    } catch (error) {
-      console.error("Failed to save preferences:", error);
+      if (!response.ok) throw new Error();
+    } catch {
+      persistTheme(previous);
+      setTheme(theme);
+      setSaveError("Could not save the theme. Try again.");
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleParaEnabledChange = async (enabled: boolean) => {
+    setParaEnabledState(enabled);
     setParaError(false);
     setIsSavingPara(true);
 
@@ -121,12 +134,12 @@ export default function PreferencesPage() {
         body: JSON.stringify({ paraEnabled: enabled }),
       });
       if (!response.ok) {
-        setParaError(true);
-        return;
+        throw new Error();
       }
       setParaEnabledState(enabled);
       setParaEnabled(enabled);
     } catch {
+      setParaEnabledState(!enabled);
       setParaError(true);
     } finally {
       setIsSavingPara(false);
@@ -134,254 +147,190 @@ export default function PreferencesPage() {
   };
 
   const handleVoiceChange = async (newVoice: string) => {
+    setSaveError("");
     setTtsVoiceName(newVoice);
     setIsSavingVoice(true);
 
     try {
-      await fetch("/api/preferences", {
+      const response = await fetch("/api/preferences", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ttsVoiceName: newVoice }),
       });
-    } catch (error) {
-      console.error("Failed to save voice preference:", error);
+      if (!response.ok) throw new Error();
+    } catch {
+      setTtsVoiceName(ttsVoiceName);
+      setSaveError("Could not save your voice. Try again.");
     } finally {
       setIsSavingVoice(false);
     }
   };
 
-  if (isLoading) {
-    return (
-      <Layout pageTitle="Preferences">
-        <div className="flex h-full items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
-        </div>
-      </Layout>
-    );
+  async function signOut() {
+    try {
+      await storage?.clear(true, true);
+    } catch {
+      /* Storage can be unavailable. */
+    }
+    storage?.dispose();
+    await authClient.signOut();
+    window.location.assign("/login");
   }
-
   return (
-    <Layout pageTitle="Preferences">
-      <div className="container mx-auto max-w-2xl p-6">
-        <div className="mb-8">
-          <h1 className="text-2xl font-bold text-white">Preferences</h1>
-          <p className="text-gray-400">
-            Manage your account settings and preferences.
-          </p>
-        </div>
-
-        <Card className="bg-card mb-6">
-          <CardHeader>
-            <CardTitle>Reading queue</CardTitle>
-            <CardDescription>
-              Your default save location applies to this browser.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <DestinationSelect
-              id="default-save-destination"
-              label="Default save location"
-              value={destination}
-              onChange={setDestination}
-              disabled={!userId}
-              className="border-input bg-background rounded-md border px-3 py-2 text-sm"
+    <div className="room settings">
+      <div className="settings-scroll">
+        <div className="settings-grid">
+          <aside>
+            <Link className="back-library" href="/">
+              <ArrowLeft /> Back to library
+            </Link>
+            <h1>Settings</h1>
+            <nav aria-label="Settings">
+              {sections.map(([id, label, Icon]) => (
+                <a key={id} href={"#" + id}>
+                  <Icon />
+                  {label}
+                </a>
+              ))}
+            </nav>
+          </aside>
+          {isLoading ? (
+            <Loader2
+              className="m-auto animate-spin"
+              aria-label="Loading settings"
             />
-          </CardContent>
-        </Card>
-        <Card className="bg-card border-gray-700">
-          <CardHeader>
-            <CardTitle className="text-white">Appearance</CardTitle>
-            <CardDescription>
-              Customize how the app looks and feels.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                {theme === "dark" ? (
-                  <Moon className="h-5 w-5 text-gray-400" />
-                ) : (
-                  <Sun className="h-5 w-5 text-yellow-400" />
-                )}
-                <div>
-                  <Label htmlFor="theme-toggle" className="text-white">
-                    Dark Mode
-                  </Label>
-                  <p className="text-sm text-gray-400">
-                    Use dark theme for the interface
-                  </p>
+          ) : (
+            <main>
+              {saveError && <p role="alert">{saveError}</p>}
+              <section id="reading">
+                <h2>Reading</h2>
+                <h3>Appearance</h3>
+                <div className="theme-pair">
+                  {(["light", "dark"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      disabled={isSaving}
+                      aria-pressed={theme === mode}
+                      onClick={() => void handleThemeChange(mode)}
+                    >
+                      <span
+                        className={"sample " + mode + "-sample"}
+                        aria-hidden
+                      >
+                        <b>Aa</b>
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span>
+                        {mode === "light" ? "Light" : "Dark"}
+                        {theme === mode && <Check />}
+                      </span>
+                    </button>
+                  ))}
                 </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {isSaving && (
-                  <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
-                )}
-                <Switch
-                  id="theme-toggle"
-                  checked={theme === "dark"}
-                  onCheckedChange={handleThemeChange}
-                  disabled={isSaving}
-                />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-card mt-6 border-gray-700">
-          <CardHeader>
-            <CardTitle className="text-white">PARA</CardTitle>
-            <CardDescription>
-              E-reader sync. Turning this off hides PARA buttons and the nav
-              link. The /para page still works if you visit it.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Tablet className="h-5 w-5 text-gray-400" />
-                <div>
-                  <Label htmlFor="para-enabled-toggle" className="text-white">
-                    E-reader sync
-                  </Label>
-                  <p className="text-sm text-gray-400">
-                    Show PARA buttons, badges, and the nav link
-                  </p>
-                  {paraError && (
-                    <p role="alert" className="text-sm text-red-400">
-                      Could not save the PARA preference. Try again.
+                <div className="setting-line">
+                  <div>
+                    <h3>Save new articles to</h3>
+                    <p>
+                      Default for this browser. You can change it each time you
+                      save.
                     </p>
-                  )}
+                  </div>
+                  <DestinationSelect
+                    id="default-save-destination"
+                    label="Default save location"
+                    value={destination}
+                    onChange={setDestination}
+                    disabled={!userId}
+                    className="border-rule bg-surface rounded-lg border p-2"
+                  />
                 </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {isSavingPara && (
-                  <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
-                )}
-                <Switch
-                  id="para-enabled-toggle"
-                  checked={paraEnabled}
-                  onCheckedChange={handleParaEnabledChange}
-                  disabled={isSavingPara}
-                />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Text-to-Speech Settings */}
-        <Card className="bg-card mt-6 border-gray-700">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-white">
-              <Volume2 className="h-5 w-5" />
-              Text-to-Speech
-            </CardTitle>
-            <CardDescription>
-              Configure your preferred voice for article audio.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Voice Selection */}
-            <div className="flex items-center justify-between">
-              <div className="flex-1">
-                <Label htmlFor="voice-select" className="text-white">
-                  Voice
-                </Label>
-                <p className="text-sm text-gray-400">
-                  Choose the voice for reading articles aloud
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {isSavingVoice && (
-                  <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
-                )}
-                <VoiceSelector
-                  value={ttsVoiceName}
-                  onValueChange={handleVoiceChange}
-                  disabled={isSavingVoice}
-                />
-              </div>
-            </div>
-
-            {/* TTS Usage Display */}
-            <div className="border-t border-gray-700 pt-4">
-              <TTSUsageDisplay />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Link
-          href="/preferences/coming-soon"
-          className="border-rule bg-surface hover:bg-background-deep text-foreground mt-6 flex min-h-20 items-center gap-4 rounded-xl border px-6 py-5 transition-colors"
-        >
-          <Library className="text-muted-foreground size-5 shrink-0" />
-          <div className="flex-1">
-            <h2 className="font-medium">Coming next</h2>
-            <p className="text-muted-foreground mt-1 text-sm">
-              What is here, and the four formats still to come.
-            </p>
-          </div>
-          <ChevronRight className="text-muted-foreground size-4" />
-        </Link>
-
-        <Link
-          href="/preferences/storage"
-          className="border-rule bg-surface hover:bg-background-deep text-foreground mt-6 flex min-h-20 items-center gap-4 rounded-xl border px-6 py-5 transition-colors"
-        >
-          <HardDrive className="text-muted-foreground size-5 shrink-0" />
-          <div className="flex-1">
-            <h2 className="font-medium">Manage storage</h2>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Cache limits, local audio, and downloads.
-            </p>
-          </div>
-          <ChevronRight className="text-muted-foreground size-4" />
-        </Link>
-
-        <ApiKeysSettings />
-
-        <Card className="bg-card mt-6 border-gray-700">
-          <CardHeader>
-            <CardTitle className="text-white">Account</CardTitle>
-            <CardDescription>Your account information.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label className="text-white">Sign-in password</Label>
-              <p className="text-sm text-gray-400">
-                {hasPassword === true
-                  ? "Password is set. You can sign in to Paper Drive."
-                  : hasPassword === false
-                    ? "No password set. Add one to sign in to Paper Drive."
-                    : "Could not check password status."}
-              </p>
-              <Link
-                href="/native/password"
-                className="text-primary underline underline-offset-4"
-              >
-                {hasPassword === true
-                  ? "Change password"
-                  : hasPassword === false
-                    ? "Set up password"
-                    : "Manage password"}
-              </Link>
-            </div>
-            <div className="flex items-center justify-between">
-              <div>
-                <Label className="text-white">Email</Label>
-                <p className="text-sm text-gray-400">{session?.user?.email}</p>
-              </div>
-            </div>
-            <div className="flex items-center justify-between">
-              <div>
-                <Label className="text-white">Name</Label>
-                <p className="text-sm text-gray-400">
-                  {session?.user?.name ?? "Not set"}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+              </section>
+              <section id="audio">
+                <h2>Listening</h2>
+                <div className="setting-line">
+                  <div>
+                    <h3>Reading voice</h3>
+                    <p>Used when generating new audio.</p>
+                  </div>
+                  <VoiceSelector
+                    value={ttsVoiceName}
+                    disabled={isSavingVoice}
+                    onValueChange={handleVoiceChange}
+                    triggerClassName="w-56 max-w-full border-rule bg-surface"
+                  />
+                </div>
+                <details>
+                  <summary>Audio usage</summary>
+                  <TTSUsageDisplay />
+                </details>
+              </section>
+              <section id="devices">
+                <h2>Devices &amp; storage</h2>
+                <div className="setting-line">
+                  <div>
+                    <label htmlFor="para-enabled-toggle">E-reader sync</label>
+                    <p>Show PARA in the sidebar and article menus.</p>
+                    {paraError && (
+                      <p role="alert">
+                        Could not save the PARA preference. Try again.
+                      </p>
+                    )}
+                  </div>
+                  <Switch
+                    id="para-enabled-toggle"
+                    checked={paraEnabled}
+                    onCheckedChange={handleParaEnabledChange}
+                    disabled={isSavingPara}
+                  />
+                </div>
+                <Link className="setting-line" href="/preferences/storage">
+                  <HardDrive />
+                  <div className="flex-1">
+                    <h3>Manage storage</h3>
+                    <p>Downloads, saved audio and cache limits</p>
+                  </div>
+                  <ChevronRight />
+                </Link>
+                <details>
+                  <summary>API keys &amp; integrations</summary>
+                  <ApiKeysSettings />
+                </details>
+              </section>
+              <section id="account">
+                <h2>Account</h2>
+                <div className="setting-line">
+                  <div>
+                    <h3>{session?.user.name ?? "Email"}</h3>
+                    <p>{session?.user.email}</p>
+                  </div>
+                  <button onClick={() => void signOut()}>Sign out</button>
+                </div>
+                <div className="setting-line">
+                  <div>
+                    <h3>Password</h3>
+                    <p>
+                      {hasPassword === true
+                        ? "Password is set."
+                        : hasPassword === false
+                          ? "No password set."
+                          : "Could not check password status."}
+                    </p>
+                  </div>
+                  <Link href="/native/password">
+                    {hasPassword === true
+                      ? "Change password"
+                      : hasPassword === false
+                        ? "Set up password"
+                        : "Manage password"}
+                  </Link>
+                </div>
+              </section>
+            </main>
+          )}
+        </div>
       </div>
-    </Layout>
+    </div>
   );
 }
