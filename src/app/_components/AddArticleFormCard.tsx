@@ -12,7 +12,9 @@ import type { Article } from "~/types/article";
 import { X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 
-export function AddArticleFormCard() {
+export function AddArticleFormCard({
+  metadataOnly = false,
+}: { metadataOnly?: boolean } = {}) {
   const {
     isAddFormOpen,
     setIsAddFormOpen,
@@ -21,7 +23,7 @@ export function AddArticleFormCard() {
   } = useContext(GeneralContext);
   const utils = api.useUtils();
   const isMetadataMode = !!metadataEditArticle;
-  const isOpen = isAddFormOpen || isMetadataMode;
+  const isOpen = (!metadataOnly && isAddFormOpen) || isMetadataMode;
 
   useEffect(() => {
     document.body.style.overflow = isOpen ? "hidden" : "";
@@ -44,7 +46,7 @@ export function AddArticleFormCard() {
 
   const { data: folders } = api.folder.getAll.useQuery(undefined, {
     staleTime: 60_000,
-    enabled: isAddFormOpen && !isMetadataMode,
+    enabled: !metadataOnly && isAddFormOpen && !isMetadataMode,
   });
 
   const afterSave = async (article: Article) => {

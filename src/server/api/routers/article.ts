@@ -166,6 +166,7 @@ export const articleRouter = createTRPCRouter({
     .input(
       z.object({
         url: z.string().url(),
+        author: z.string().max(200).optional(),
         destination: articleSaveDestinationSchema.optional(),
         folderId: z.string().optional(),
         tags: z.array(z.string()).optional(),

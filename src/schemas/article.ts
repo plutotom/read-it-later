@@ -62,6 +62,7 @@ export type ArticleSaveDestination = z.infer<
 
 // Article creation schema
 export const articleCreateSchema = z.object({
+  author: z.string().max(200).optional(),
   url: z.string().url("Invalid URL format"),
   destination: articleSaveDestinationSchema.optional(),
   folderId: z.string().uuid().optional(),
