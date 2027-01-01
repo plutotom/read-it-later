@@ -1,4 +1,11 @@
-.room {
+.room,
+body:has(.room)
+  :is(
+    [data-radix-popper-content-wrapper],
+    .audio-player-sheet,
+    [role="dialog"][aria-modal="true"]
+  ) {
+  color-scheme: light;
   --room-green: #265e49;
   --room-wash: #e4eee5;
   --room-rail: #f3f3ec;
@@ -12,6 +19,18 @@
   --rule: #e4e5dc;
   --accent: var(--room-green);
   --accent-foreground: #fff;
+  --popover: var(--room-list);
+  --popover-foreground: var(--foreground);
+  --border: var(--rule);
+  --primary: var(--room-green);
+  --primary-foreground: var(--accent-foreground);
+  --input: var(--rule);
+  --ring: var(--room-green);
+}
+.room-content {
+  display: contents;
+}
+.room {
   display: flex;
   height: 100dvh;
   overflow: hidden;
@@ -20,7 +39,14 @@
   font-size: 14px;
 }
 .dark .room,
-[data-theme="dark"] .room {
+.dark
+  body:has(.room)
+  :is(
+    [data-radix-popper-content-wrapper],
+    .audio-player-sheet,
+    [role="dialog"][aria-modal="true"]
+  ) {
+  color-scheme: dark;
   --room-green: #95c8ac;
   --room-wash: #253c32;
   --room-rail: #191e1b;
@@ -291,12 +317,12 @@
   filter: brightness(1.08);
 }
 @media (min-width: 800px) {
-  .room[data-focus="true"] :is(.shelf, .rail) {
+  .room:has(.room-content[data-focus="true"]) :is(.shelf, .rail) {
     display: none;
   }
 }
 @media (min-width: 800px) and (max-width: 1160px) {
-  .room[data-book="true"] :is(.shelf, .rail) {
+  .room:has(.room-content[data-book="true"]) :is(.shelf, .rail) {
     display: none;
   }
 }
@@ -509,4 +535,212 @@
   margin-left: auto;
   font-size: 11px;
   flex: none;
+}
+.library-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.search-box {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  padding: 5px 5px 5px 11px;
+  border: 1px solid var(--rule);
+  background: var(--background);
+  border-radius: 12px;
+  color: var(--muted-foreground);
+}
+.search-box:focus-within {
+  border-color: var(--room-green);
+  box-shadow: 0 0 0 3px var(--room-wash);
+}
+.search-box svg {
+  width: 16px;
+  height: 16px;
+}
+.library-search input {
+  min-width: 0;
+  flex: 1;
+  outline: none;
+  color: var(--foreground);
+  font-size: 14px;
+}
+.search-box button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--room-green);
+  color: var(--accent-foreground);
+}
+.library-search select,
+.library-search .clear-search {
+  font-size: 13px;
+  color: var(--room-green);
+  padding: 6px 9px;
+}
+.library-search select {
+  border-radius: 9px;
+  background: var(--room-wash);
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.library-search .clear-search:hover {
+  text-decoration: underline;
+}
+body:has(.room) :is([role="menu"], [role="listbox"]) {
+  border: 1px solid var(--rule);
+  background: var(--room-list);
+  color: var(--foreground);
+  padding: 5px;
+  border-radius: 14px;
+  box-shadow:
+    0 10px 36px #0002,
+    0 1px 4px #0001;
+}
+body:has(.room) [role="menu"] {
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body:has(.room) [role="menuitem"] {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 9px;
+  min-height: 35px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+body:has(.room) [role="menuitem"] svg {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.7;
+  color: var(--foreground-soft);
+}
+body:has(.room) [role="menuitem"] svg.ml-auto {
+  margin-left: auto;
+}
+body:has(.room) [role="menu"] [role="separator"] {
+  background: var(--rule);
+  margin: 4px 7px;
+}
+body:has(.room) :is([role="menuitem"], [role="option"])[data-highlighted] {
+  background: var(--room-wash);
+  color: var(--room-green);
+}
+body:has(.room) .article-options .delete-option,
+body:has(.room) .delete-option svg {
+  color: light-dark(#ac322e, #fc938c);
+}
+body:has(.room) .article-options .delete-option[data-highlighted] {
+  background: #d04b4717;
+}
+body:has(.room) .audio-player-sheet {
+  margin-inline: auto;
+  max-width: 580px;
+  color: var(--foreground);
+  background: var(--room-list);
+  border-radius: 24px 24px 0 0;
+  border: 1px solid var(--rule);
+  border-bottom: 0;
+  box-shadow: 0 -10px 60px #0003;
+  color-scheme: inherit;
+}
+body:has(.room) .audio-player-sheet__grabber {
+  background: var(--muted-foreground);
+  opacity: 0.5;
+}
+body:has(.room) .audio-player-sheet__chrome {
+  padding: 17px 0 14px;
+}
+.player-collapse {
+  color: var(--foreground-soft);
+  cursor: pointer;
+}
+.player-collapse:hover {
+  background: var(--room-wash);
+}
+body:has(.room) .player-content {
+  padding: 12px clamp(20px, 4vw, 32px) 22px;
+}
+body:has(.room) .player-meta h2 {
+  font:
+    500 25px/1.15 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+body:has(.room) .player-meta p {
+  font-size: 13px;
+}
+body:has(.room) .player-art {
+  max-width: min(34vw, 18dvh, 152px);
+  border-radius: 13px;
+  box-shadow: 0 5px 16px #0002;
+}
+body:has(.room) .player-controls {
+  width: 100%;
+  max-width: 395px;
+  align-self: center;
+  margin-top: 14px;
+}
+body:has(.room) .player-controls button {
+  cursor: pointer;
+}
+body:has(.room)
+  .player-controls
+  button:is([aria-label="Play"], [aria-label="Pause"]) {
+  width: 58px;
+  height: 58px;
+  background: var(--room-green);
+  color: var(--accent-foreground);
+}
+body:has(.room) .player-voice {
+  margin-inline: clamp(20px, 4vw, 32px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.player-voice > * {
+  margin: 0;
+}
+.player-voice select {
+  min-width: 0;
+  min-height: 38px;
+  border-radius: 10px;
+}
+.player-voice details {
+  grid-column: 1/-1;
+}
+.player-voice details p {
+  margin-top: 7px;
+}
+@media (min-width: 540px) {
+  body:has(.room) .player-content {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: center;
+  }
+  body:has(.room)
+    .player-content
+    .audio-player-sheet__section:nth-child(n + 3) {
+    grid-column: 1/-1;
+  }
+  body:has(.room) .player-meta {
+    text-align: left;
+    margin-top: 0;
+  }
+  body:has(.room) .player-controls {
+    justify-self: center;
+  }
 }

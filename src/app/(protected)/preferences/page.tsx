@@ -19,7 +19,7 @@ import {
   Loader2,
   HardDrive,
 } from "lucide-react";
-import "~/app/_components/reading-room.css";
+import { ManageStorage } from "~/app/_components/manage-storage";
 import "./settings.css";
 import { setParaEnabled } from "~/hooks/use-para-enabled";
 import Link from "next/link";
@@ -42,6 +42,20 @@ export default function PreferencesPage() {
   const [ttsVoiceName, setTtsVoiceName] = useState(DEFAULT_VOICE);
   const [paraEnabled, setParaEnabledState] = useState(true);
   const storage = useBrowserStorage();
+  const [isLoading, setIsLoading] = useState(true);
+  const [storageOpen, setStorageOpen] = useState(false);
+  useEffect(() => {
+    if (isLoading) return;
+    function openLinkedStorage() {
+      if (window.location.hash === "#storage") {
+        setStorageOpen(true);
+        document.getElementById("storage")?.scrollIntoView({ block: "start" });
+      }
+    }
+    openLinkedStorage();
+    window.addEventListener("hashchange", openLinkedStorage);
+    return () => window.removeEventListener("hashchange", openLinkedStorage);
+  }, [isLoading]);
   const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   useEffect(() => {
@@ -50,7 +64,6 @@ export default function PreferencesPage() {
   const [isSavingVoice, setIsSavingVoice] = useState(false);
   const [paraError, setParaError] = useState(false);
   const [isSavingPara, setIsSavingPara] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
   const [passwordStatus, setPasswordStatus] = useState<{
     userId: string;
     hasPassword: boolean;
@@ -177,7 +190,7 @@ export default function PreferencesPage() {
     window.location.assign("/login");
   }
   return (
-    <div className="room settings">
+    <div className="settings">
       <div className="settings-scroll">
         <div className="settings-grid">
           <aside>
@@ -285,14 +298,24 @@ export default function PreferencesPage() {
                     disabled={isSavingPara}
                   />
                 </div>
-                <Link className="setting-line" href="/preferences/storage">
+                <button
+                  type="button"
+                  id="storage"
+                  className="setting-line storage-toggle"
+                  aria-expanded={storageOpen}
+                  aria-controls="storage-panel"
+                  onClick={() => setStorageOpen((open) => !open)}
+                >
                   <HardDrive />
-                  <div className="flex-1">
-                    <h3>Manage storage</h3>
-                    <p>Downloads, saved audio and cache limits</p>
-                  </div>
+                  <span className="flex-1">
+                    <strong>Manage storage</strong>
+                    <span>Downloads, saved audio and cache limits</span>
+                  </span>
                   <ChevronRight />
-                </Link>
+                </button>
+                <div id="storage-panel" hidden={!storageOpen}>
+                  {storageOpen && <ManageStorage />}
+                </div>
                 <details>
                   <summary>API keys &amp; integrations</summary>
                   <ApiKeysSettings />

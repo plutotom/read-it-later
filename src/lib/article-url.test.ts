@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { getDomainFromUrl, normalizeArticleUrl } from "~/lib/article-url";
 
 describe("getDomainFromUrl", () => {
+  it("hides internal identifiers for pasted articles", () => {
+    expect(getDomainFromUrl("text://manual-12345")).toBe("Pasted text");
+  });
   it("returns the hostname without a www prefix", () => {
     expect(getDomainFromUrl("https://www.example.com/article")).toBe(
       "example.com",

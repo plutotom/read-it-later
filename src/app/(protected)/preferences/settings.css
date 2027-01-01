@@ -64,14 +64,14 @@
   width: 18px;
   flex: none;
 }
-.settings section {
+.settings main > section {
   padding-bottom: 28px;
 }
-.settings section + section {
+.settings main > section + section {
   border-top: 1px solid var(--rule);
   padding-top: 27px;
 }
-.settings h2 {
+.settings main > section > h2 {
   font-size: 30px;
   line-height: 1.25;
   margin-bottom: 16px;
@@ -180,7 +180,7 @@
 .settings [role="alert"] {
   color: var(--destructive);
 }
-@media (max-width: 800px) {
+@media (max-width: 940px) {
   .settings-grid {
     display: block;
     padding: 22px 20px 70px;
@@ -216,5 +216,137 @@
   }
   .settings .setting-line :is(select, [role="combobox"]) {
     width: 100%;
+  }
+}
+.settings {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.settings-grid main {
+  min-width: 0;
+}
+.settings .storage-toggle {
+  width: 100%;
+  text-align: left;
+  border-radius: 12px;
+  transition: background 0.15s;
+}
+.settings .storage-toggle:hover,
+.settings .storage-toggle[aria-expanded="true"] {
+  color: var(--room-green);
+}
+.storage-toggle strong {
+  font-weight: 570;
+  font-size: 15px;
+}
+.storage-toggle span span {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.storage-toggle svg:last-child {
+  transition: transform 0.18s;
+}
+.storage-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(90deg);
+}
+.storage-panel {
+  padding: 6px 0 12px;
+  overflow-wrap: anywhere;
+}
+.settings .storage-panel section {
+  background: var(--room-list);
+  box-shadow: none;
+  border-radius: 14px;
+}
+.settings .storage-panel button {
+  border-radius: 8px;
+  white-space: normal;
+}
+.settings .storage-panel h2 {
+  font: inherit;
+  margin: 0;
+  letter-spacing: normal;
+  font-weight: 600;
+}
+.settings :is(.setting-line select, [role="combobox"]) {
+  background: var(--room-list);
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  min-height: 38px;
+  box-shadow: none;
+  color: var(--foreground);
+}
+.settings [role="combobox"] span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings .setting-line :is(a, button:not([role])) {
+  font-weight: 550;
+}
+.settings .setting-line > div {
+  min-width: 0;
+}
+.settings summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settings summary::-webkit-details-marker {
+  display: none;
+}
+.settings summary:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  margin: 0 5px;
+  transition: transform 0.18s;
+}
+.settings details[open] > summary:before {
+  transform: rotate(135deg);
+}
+@media (max-width: 520px) {
+  .settings-grid {
+    padding-inline: 14px;
+  }
+  .settings nav a {
+    white-space: normal;
+    line-height: 1.3;
+  }
+  .settings .setting-line:has(> a) {
+    flex-wrap: wrap;
+  }
+  .settings .theme-pair {
+    gap: 9px;
+  }
+  .settings .storage-panel section > div {
+    padding: 12px;
+  }
+  .settings .storage-panel section {
+    padding-inline: 0;
+  }
+  .settings .storage-panel section[aria-labelledby="downloads-heading"] {
+    padding: 12px;
+  }
+  .settings .storage-panel section[aria-labelledby="downloads-heading"] > div {
+    padding: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .storage-panel {
+    animation: reveal-storage 0.18s ease-out;
+  }
+}
+@keyframes reveal-storage {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
   }
 }

@@ -120,3 +120,19 @@ it("applies the light theme immediately and rolls back a rejected save", async (
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.classList.remove("dark");
 });
+
+it("expands storage in place and keeps the other controls mounted", async () => {
+  await mount(true);
+  const toggle = container.querySelector<HTMLButtonElement>("#storage")!;
+  const para = container.querySelector("#para-enabled-toggle");
+  const url = window.location.href;
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelector("#cache-heading")?.textContent).toBe(
+    "Cached audio",
+  );
+  expect(window.location.href).toBe(url);
+  await act(async () => toggle.click());
+  expect(container.querySelector("#cache-heading")).toBeNull();
+  expect(container.querySelector("#para-enabled-toggle")).toBe(para);
+});

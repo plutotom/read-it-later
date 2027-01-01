@@ -1,10 +1,5 @@
-import { Layout } from "~/app/_components/layout";
-import { ManageStorage } from "~/app/_components/manage-storage";
+import { redirect } from "next/navigation";
 
 export default function StoragePage() {
-  return (
-    <Layout pageTitle="Manage storage">
-      <ManageStorage />
-    </Layout>
-  );
+  redirect("/preferences#storage");
 }

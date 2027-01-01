@@ -1,6 +1,6 @@
 "use client";
 import { usePathname } from "next/navigation";
-import Link from "next/link";
+import { DeviceFilter } from "./library-shell";
 import {
   useState,
   useContext,
@@ -17,21 +17,12 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  CircleHelp,
   NotebookPen,
   PanelLeft,
-  Plus,
-  Settings,
   Star,
-  BookMarked,
   X,
 } from "lucide-react";
-import {
-  GeneralContext,
-  GeneralProvider,
-} from "../(protected)/contexts/general-context";
-import { getMainNavItems } from "~/config/nav-config";
-import { useParaEnabled } from "~/hooks/use-para-enabled";
+import { GeneralContext } from "../(protected)/contexts/general-context";
 import { buildArticlePath } from "~/lib/article-navigation";
 import { getDomainFromUrl } from "~/lib/article-url";
 import { orderLibrary, sortNames, type RoomSort } from "~/lib/reading-room";
@@ -46,15 +37,12 @@ import { useDeleteArticle } from "../_hooks/use-delete-article";
 import { ArticleActionsMenu } from "./article-actions-menu";
 import { ArticleReader } from "./article-reader";
 import { AddArticleFormCard } from "./AddArticleFormCard";
-import { Capture } from "./capture";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
-import { Dialog, DialogContent, DialogTitle } from "~/components/ui/dialog";
-import "./reading-room.css";
 
 interface Props {
   title: "Queue" | "Favorites" | "Archive" | "Search";
@@ -64,14 +52,7 @@ interface Props {
   returnTo?: string;
   children?: ReactNode;
 }
-export function LibraryView(props: Props) {
-  return (
-    <GeneralProvider>
-      <Room {...props} />
-    </GeneralProvider>
-  );
-}
-function Room({
+export function LibraryView({
   title,
   articles,
   isLoading,
@@ -80,21 +61,18 @@ function Room({
   children,
 }: Props) {
   const path = usePathname();
-  const { paraEnabled } = useParaEnabled();
-  const { isAddFormOpen, setIsAddFormOpen, metadataEditArticle } =
-    useContext(GeneralContext);
+  const { isAddFormOpen, metadataEditArticle } = useContext(GeneralContext);
   const [sort, setSort] = useState<RoomSort>("Queue order");
   const [unread, setUnread] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [focus, setFocus] = useState(false);
   const [book, setBook] = useState(false);
-  const [help, setHelp] = useState(false);
   const [desktop, setDesktop] = useState(false);
   const actions = useLibraryActions();
   const remove = useDeleteArticle();
   const read = useSetArticleRead();
   const activeLink = useRef<HTMLAnchorElement>(null);
-  const [deviceOnly, setDeviceOnly] = useState(false);
+  const deviceOnly = useContext(DeviceFilter);
   // Keep pending edits visible across the reader, menu and list. Failed
   // mutations drop out automatically, revealing the unchanged query data.
   const moves = useMutationState({
@@ -208,7 +186,6 @@ function Room({
         e.altKey ||
         isAddFormOpen ||
         metadataEditArticle ||
-        help ||
         document.querySelector(
           '[role="menu"],[role="dialog"]:not([aria-modal="false"])',
         ) ||
@@ -216,11 +193,6 @@ function Room({
           e.target.closest("input,textarea,select,[contenteditable=true]"))
       )
         return;
-      if (e.key === "s") {
-        e.preventDefault();
-        setIsAddFormOpen(true);
-      }
-      if (e.key === "?") setHelp(true);
       if (!desktop || !current) return;
       switch (e.key) {
         case "j":
@@ -291,57 +263,11 @@ function Room({
     </>
   );
   return (
-    <div className="room" data-focus={!!current && focus} data-book={showBook}>
-      <nav className="rail" aria-label="Library">
-        <Link className="room-logo" href="/" aria-label="Paper Drive">
-          <BookOpen />
-        </Link>
-        <button
-          title="Save for later (S)"
-          aria-label="Save for later"
-          onClick={() => setIsAddFormOpen(true)}
-        >
-          <Plus />
-        </button>
-        {getMainNavItems({ paraEnabled }).map(
-          ({ title: name, url, icon: Icon }) => (
-            <Link
-              key={url}
-              title={name}
-              aria-label={name}
-              aria-current={path === url ? "page" : undefined}
-              href={url}
-            >
-              {Icon && <Icon />}
-            </Link>
-          ),
-        )}
-        {title === "Queue" && (
-          <button
-            title="Filter Queue by Xteink"
-            aria-label="Filter Queue by Xteink"
-            aria-pressed={deviceOnly}
-            onClick={() => setDeviceOnly(!deviceOnly)}
-          >
-            <BookMarked />
-          </button>
-        )}
-        <div className="flex-1" />
-        <button
-          aria-label="Keyboard shortcuts"
-          title="Keyboard shortcuts"
-          onClick={() => setHelp(true)}
-        >
-          <CircleHelp />
-        </button>
-        <Link
-          title="Profile & settings"
-          aria-label="Profile & settings"
-          href="/preferences"
-        >
-          <Settings />
-        </Link>
-      </nav>
+    <div
+      className="room-content"
+      data-focus={!!current && focus}
+      data-book={showBook}
+    >
       <section className="shelf" aria-label={title}>
         <div className="shelf-head">
           <h1>{deviceOnly ? "Xteink" : title}</h1>
@@ -392,9 +318,7 @@ function Room({
             </p>
           ) : (
             rows.map((a, i) => {
-              const source = a.url.startsWith("text:")
-                ? "Pasted text"
-                : getDomainFromUrl(a.url);
+              const source = getDomainFromUrl(a.url);
               return (
                 <div
                   className="room-row group"
@@ -531,22 +455,6 @@ function Room({
           </div>
         </section>
       )}
-      <Dialog open={help} onOpenChange={setHelp}>
-        <DialogContent>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <p>S · Save for later</p>
-          {desktop && (
-            <>
-              <p>J / K · Next / previous</p>
-              <p>L · Toggle list</p>
-              <p>N · Notebook</p>
-              <p>F · Favorite</p>
-              <p>A · Archive or restore</p>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-      <Capture />
       <AddArticleFormCard metadataOnly />
     </div>
   );
