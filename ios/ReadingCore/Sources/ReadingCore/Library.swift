@@ -437,7 +437,7 @@ extension Library {
         }
     }
 
-    @discardableResult public func addHighlight(articleId: String, content: String, range: NSRange) throws -> Highlight {
+    @discardableResult public func addHighlight(articleId: String, content: String, range: NSRange, color: HighlightColor = .yellow) throws -> Highlight {
         guard range.location != NSNotFound, range.location >= 0, range.length > 0,
               range.location <= content.utf16.count,
               range.length <= content.utf16.count - range.location,
@@ -451,7 +451,7 @@ extension Library {
                 text: String(content[selected]), startOffset: range.location, endOffset: NSMaxRange(range),
                 contextPrefix: NativeAnnotationSourceAnchor.boundedContext(String(content[..<selected.lowerBound].suffix(32)), suffix: true),
                 contextSuffix: NativeAnnotationSourceAnchor.boundedContext(String(content[selected.upperBound...].prefix(32)), suffix: false),
-                anchorContentHash: hash, color: .yellow, createdAt: Date(), version: 1)
+                anchorContentHash: hash, color: color, createdAt: Date(), version: 1)
             highlight.sourceAnchor = originalSource(highlight)
             if let canonical = try NativeLibraryTextSnapshot.fetchOne(db, sql: "SELECT * FROM native_canonical_text WHERE localID = ?", arguments: [articleId]),
                canonical.format == "paper-drive-text-v1", canonical.text == content, canonical.contentHash == hash {

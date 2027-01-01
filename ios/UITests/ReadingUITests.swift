@@ -760,30 +760,42 @@ final class ReadingUITests: XCTestCase {
         article.tap()
         let reader = app.textViews["articleText"]
         XCTAssertTrue(reader.waitForExistence(timeout: 5))
-        reader.press(forDuration: 1.2)
-        // UITextView exposes selection actions as menu items, not buttons.
+        let firstWord = reader.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: 10))
+        firstWord.press(forDuration: 1.2)
         let highlightAction = app.menuItems["Highlight"]
         XCTAssertTrue(highlightAction.waitForExistence(timeout: 8))
         highlightAction.tap()
         let highlights = app.buttons["showHighlights"]
         XCTAssertTrue(highlights.waitForExistence(timeout: 5))
         XCTAssertEqual(highlights.label, "Highlights (1)")
-        highlights.tap()
-        app.buttons["highlightColor"].tap()
-        app.buttons["Pink"].tap()
+        XCTAssertFalse(app.navigationBars["Highlight"].exists)
+        firstWord.tap()
+        let pink = app.buttons["highlightColor-pink"]
+        XCTAssertTrue(pink.waitForExistence(timeout: 5))
+        let nextColor = pink.isSelected ? "blue" : "pink"
+        let swatch = app.buttons["highlightColor-" + nextColor]
+        swatch.tap()
+        XCTAssertTrue(swatch.isSelected)
+        app.buttons["Use as default"].tap()
         app.buttons["Done"].tap()
         reopen(app)
         app.staticTexts["An offline test article"].tap()
         XCTAssertTrue(highlights.waitForExistence(timeout: 5))
         XCTAssertEqual(highlights.label, "Highlights (1)")
         highlights.tap()
-        XCTAssertTrue(app.buttons["highlightColor"].label.contains("Pink"))
+        XCTAssertTrue(app.buttons["highlightColor"].label.contains(nextColor.capitalized))
         let remove = app.buttons["Remove highlight"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
         XCTAssertTrue(app.staticTexts["No highlights yet"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertEqual(app.buttons["showHighlights"].label, "Highlights (0)")
+        firstWord.press(forDuration: 1.2)
+        XCTAssertTrue(highlightAction.waitForExistence(timeout: 8))
+        highlightAction.tap()
+        firstWord.tap()
+        XCTAssertTrue(swatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(swatch.isSelected, "A new highlight should use the default saved before relaunch")
     }
 
     @MainActor func testDefaultSaveDestinationStartsAtTopAndPersistsYourChoice() {
