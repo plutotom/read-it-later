@@ -459,6 +459,14 @@ struct HighlightTextView: UIViewRepresentable {
             parent.onFollowVisibilityChange(visibility)
         }
 
+        private func highlightIsVisible(at offset: Int) -> Bool {
+            if parent.underlinePatterns { return true }
+            // Speech paint takes precedence over the highlight fill. Keep hidden highlights from intercepting taps.
+            return ![parent.activeRange, parent.wordRange].contains { range in
+                range.map { NSLocationInRange(offset, $0) } ?? false
+            }
+        }
+
         @objc func selectParagraph(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UITextView else { return }
             let point = gesture.location(in: view)
@@ -471,6 +479,7 @@ struct HighlightTextView: UIViewRepresentable {
             if glyph < manager.numberOfGlyphs,
                manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer).contains(containerPoint),
                let id = view.textStorage.attribute(.readerHighlightID, at: manager.characterIndexForGlyph(at: glyph), effectiveRange: nil) as? String,
+               highlightIsVisible(at: manager.characterIndexForGlyph(at: glyph)),
                let highlight = parent.highlights.first(where: { $0.id == id }) {
                 paragraphSelection = nil
                 menu?.dismissMenu()
