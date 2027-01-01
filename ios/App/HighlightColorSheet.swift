@@ -24,6 +24,7 @@ struct HighlightColorSheet: View {
     let select: (HighlightColor) -> Void
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric private var swatchWidth = 68.0
+    @ScaledMetric private var swatchHeight = 36.0
 
     var body: some View {
         NavigationStack {
@@ -37,7 +38,7 @@ struct HighlightColorSheet: View {
                             } label: {
                                 VStack {
                                     PatternSample(color: option, patterns: patterns)
-                                        .frame(height: 36)
+                                        .frame(height: swatchHeight)
                                         .frame(maxWidth: .infinity)
                                         .background(Color(uiColor: option.uiColor).opacity(0.3), in: Capsule())
                                         .overlay {
@@ -47,7 +48,9 @@ struct HighlightColorSheet: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("\(option.rawValue.capitalized), \(option.pattern.name) underline")
+                            .accessibilityLabel(patterns
+                                ? "\(option.rawValue.capitalized), \(option.pattern.name) underline"
+                                : option.rawValue.capitalized)
                             .accessibilityIdentifier("highlightColor-\(option.rawValue)")
                             .accessibilityAddTraits(option == color ? .isSelected : [])
                         }
